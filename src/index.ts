@@ -5,6 +5,7 @@ import { loadSpec } from "./discovery";
 import type { AppEnv } from "./env";
 import { apiRequest, type GoogleDeps } from "./google";
 import { buildServer } from "./mcp";
+import { handlePage } from "./pages";
 import { handleSetup, SETUP_PATH } from "./setup";
 
 type Env = AppEnv;
@@ -51,6 +52,8 @@ function appFor(origin: string) {
     },
     defaultHandler: {
       fetch(request, env) {
+        const publicPage = handlePage(request);
+        if (publicPage) return publicPage;
         const { pathname } = new URL(request.url);
         if (pathname === "/authorize") return handleAuthorize(request, env);
         if (pathname === SETUP_PATH || pathname.startsWith(`${SETUP_PATH}/`)) {

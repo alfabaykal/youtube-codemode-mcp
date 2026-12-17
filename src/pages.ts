@@ -1,0 +1,63 @@
+import { page } from "./auth";
+
+/**
+ * The home page and the privacy policy of this server. Google asks for both
+ * before an OAuth app can be published, and wants them on the domain the app
+ * redirects to, so the Worker serves them itself. They describe whichever
+ * deployment serves them and name no person or account.
+ */
+
+export const HOME_PATH = "/";
+export const PRIVACY_PATH = "/privacy";
+
+const SOURCE_URL = "https://github.com/alfabaykal/youtube-codemode-mcp";
+const GOOGLE_PERMISSIONS_URL = "https://myaccount.google.com/connections";
+const GOOGLE_PRIVACY_URL = "https://policies.google.com/privacy";
+const YOUTUBE_TERMS_URL = "https://www.youtube.com/t/terms";
+
+function home(): Response {
+  return page(
+    "youtube-codemode-mcp",
+    `<p>A remote MCP server that lets an AI assistant such as Claude read one YouTube channel's data: channel and video details, analytics, revenue and bulk reports. It cannot change anything on the channel.</p>
+<p>The server has two tools. <code>search</code> finds methods in the YouTube API description, and <code>execute</code> runs read-only requests to the YouTube Data, YouTube Analytics and YouTube Reporting APIs on behalf of the channel owner.</p>
+<p>This server is run by the person who deployed it, for their own channel. The channel owner connects it once at <a href="/setup">/setup</a>.</p>
+<p><a href="${PRIVACY_PATH}">Privacy policy</a> · <a href="${SOURCE_URL}">Source code</a></p>`,
+  );
+}
+
+function privacy(): Response {
+  return page(
+    "Privacy policy",
+    `<p>This policy covers this deployment of youtube-codemode-mcp, a server run by the person who deployed it on their own Cloudflare account. It uses YouTube API Services. By connecting a channel you agree to the <a href="${YOUTUBE_TERMS_URL}">YouTube Terms of Service</a>, and Google handles your data under the <a href="${GOOGLE_PRIVACY_URL}">Google Privacy Policy</a>.</p>
+
+<h2>What the server accesses</h2>
+<p>With the channel owner's permission, the server reads the channel's data from the YouTube Data, YouTube Analytics and YouTube Reporting APIs: channel and video details, analytics reports, revenue reports and bulk reports. It asks Google for read-only permissions and sends only read requests, so it cannot upload, edit or delete anything.</p>
+
+<h2>When it reads data</h2>
+<p>Only when the AI assistant connected with the owner password asks for it. Each answer goes to that assistant and is not kept on the server.</p>
+
+<h2>What the server stores</h2>
+<ul>
+  <li>The Google authorization of the channel owner (a refresh token and a short-lived access token), encrypted, in the deployer's Cloudflare KV storage.</li>
+  <li>The channel's ID and title and the date it was connected.</li>
+  <li>The tokens of the OAuth connection between the server and the AI assistant.</li>
+  <li>A copy of Google's public API description, refreshed daily.</li>
+</ul>
+<p>It stores no channel analytics, video data or other YouTube data.</p>
+
+<h2>Sharing</h2>
+<p>The server sends the channel's data only to the AI assistant that requested it, and that assistant's own privacy policy applies to it. The server shares nothing with anyone else and does not use the data for advertising.</p>
+
+<h2>Withdrawing access and deleting data</h2>
+<p>The channel owner can withdraw the server's access at any time in their Google account's <a href="${GOOGLE_PERMISSIONS_URL}">third-party connections</a>. The server then can no longer read the channel. The stored authorization stops working at once, and the deployer can delete it, along with everything else listed above, by deleting the Worker and its KV storage in Cloudflare.</p>`,
+  );
+}
+
+/** The response for a public page, or null when `request` is not for one. */
+export function handlePage(request: Request): Response | null {
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
+  const { pathname } = new URL(request.url);
+  if (pathname === HOME_PATH) return home();
+  if (pathname === PRIVACY_PATH) return privacy();
+  return null;
+}

@@ -61,9 +61,10 @@ Wrangler creates the two KV namespaces in your account and prints the Worker's a
 
 1. Open [console.cloud.google.com](https://console.cloud.google.com/) and create a project.
 2. Under APIs & Services > Library, enable three APIs: YouTube Data API v3, YouTube Analytics API, YouTube Reporting API.
-3. Open Google Auth Platform. In Branding, set an app name and email. In Audience, choose the External user type.
-4. Also in Audience, click Publish app so the status becomes In production. In Testing status the sign-in stops working after 7 days. You do not need verification for an app that only you use.
-5. In Clients, create a client of type Web application. Add `<worker>/setup/callback` to Authorized redirect URIs. Keep the Client ID and Client secret.
+3. Open Google Auth Platform and click Get started. Set an app name and your email, and choose the External audience.
+4. In Clients, create a client of type Web application. Add `<worker>/setup/callback` to Authorized redirect URIs, not to JavaScript origins. Copy the Client ID and Client secret right away: Google shows the secret only once.
+5. In Branding, set Application home page to `<worker>/` and Application privacy policy link to `<worker>/privacy`. The Worker serves both pages. Check that Authorized domains lists your `workers.dev` subdomain; Google adds it from the redirect URI. Save.
+6. In Audience, click Publish app so the status becomes In production. In Testing status the sign-in stops working after 7 days. You do not need verification for an app that only you use. If Publish app stays disabled, add the channel owner under Test users for now: the sign-in then works, but has to be repeated every 7 days.
 
 ### 3. Secrets
 
