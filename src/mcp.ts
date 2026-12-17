@@ -1,0 +1,180 @@
+import { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { DiscoveryError } from "./discovery";
+import { GoogleError, type ApiRequest } from "./google";
+import { runInSandbox, SandboxError } from "./sandbox";
+
+export interface ToolDeps {
+  /** The read-only API description as JSON text, see loadSpec. */
+  loadSpec: () => Promise<string>;
+  /** A GET request to a YouTube API as the channel owner, see apiRequest. */
+  request: (request: ApiRequest) => Promise<string>;
+}
+
+/** Requests one execute call may send. Each costs CPU time, which the free Workers plan keeps short. */
+export const MAX_REQUESTS_PER_CALL = 10;
+
+/** About 6,000 tokens: a larger result would crowd the conversation. */
+export const MAX_RESULT_CHARS = 24_000;
+
+type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
+
+const fail = (message: string): ToolResult => ({
+  content: [{ type: "text", text: message }],
+  isError: true,
+});
+
+function ok(json: string | undefined): ToolResult {
+  let text = json ?? "undefined";
+  if (text.length > MAX_RESULT_CHARS) {
+    text =
+      text.slice(0, MAX_RESULT_CHARS) +
+      `\n\n[Cut: the result is ${text.length} characters, the first ${MAX_RESULT_CHARS} are shown. ` +
+      "Return less: filter, pick fields, or page.]";
+  }
+  return { content: [{ type: "text", text }] };
+}
+
+/** Turns failures the model can act on into tool errors. Anything else is a bug and propagates. */
+async function answer(run: () => Promise<string | undefined>): Promise<ToolResult> {
+  try {
+    return ok(await run());
+  } catch (error) {
+    if (error instanceof SandboxError || error instanceof DiscoveryError) return fail(error.message);
+    throw error;
+  }
+}
+
+const SEARCH_DESCRIPTION = `Searches the YouTube API description. This server reads a YouTube channel's data and cannot change it, so the description holds GET methods only.
+
+The code is a JavaScript function (it may be async); its return value is the result. It runs in a sandbox with one global and no network:
+
+declare const spec: {
+  youtube: DiscoveryDocument;          // YouTube Data API v3: channels, videos, playlists, comments, captions, search
+  youtubeAnalytics: DiscoveryDocument; // YouTube Analytics API v2: reports.query (views, watch time, retention, traffic sources, revenue)
+  youtubeReporting: DiscoveryDocument; // YouTube Reporting API v1: bulk report jobs and downloads
+};
+
+interface DiscoveryDocument {
+  title: string; revision: string; documentationLink: string;
+  rootUrl: string; servicePath: string;      // a method's URL is rootUrl + servicePath + method.path
+  parameters: Record<string, Parameter>;     // query parameters every method accepts, e.g. fields
+  resources: Record<string, Resource>;
+  schemas: Record<string, Schema>;           // response shapes; { $ref: "Video" } points at schemas.Video
+}
+interface Resource { methods?: Record<string, Method>; resources?: Record<string, Resource> }
+interface Method {
+  id: string;            // e.g. "youtube.videos.list"
+  path: string;          // e.g. "youtube/v3/videos"; {name} parts are path parameters
+  description: string;
+  parameters?: Record<string, Parameter>;
+  parameterOrder?: string[];                 // the required parameters
+  response?: { $ref: string };
+  scopes?: string[];
+  supportsMediaDownload?: boolean;
+}
+interface Parameter { type: string; location: "query" | "path"; required?: boolean; repeated?: boolean; description?: string; enum?: string[] }
+
+The documents are large: return only what you need.
+
+Examples:
+
+// List every method
+() => Object.entries(spec).flatMap(([api, doc]) => {
+  const walk = (resources = {}) => Object.values(resources).flatMap((r) => [
+    ...Object.values(r.methods ?? {}).map((m) => ({ api, id: m.id, path: m.path, description: m.description })),
+    ...walk(r.resources),
+  ]);
+  return walk(doc.resources);
+})
+
+// One method with its parameters
+() => spec.youtubeAnalytics.resources.reports.methods.query
+
+// A response schema
+() => spec.youtube.schemas.VideoStatistics`;
+
+const EXECUTE_DESCRIPTION = `Runs JavaScript that reads the YouTube channel's data: channel and video details, analytics reports, revenue, bulk reports. Read-only: every request is a GET, nothing on the channel can change. Find methods and their parameters with the 'search' tool first.
+
+The code is an async JavaScript function; its return value is the result. Do the filtering, paging and summing in the code and return only what you need: a long result is cut.
+
+Available in the code:
+
+declare const youtube: {
+  // Resolves to the response body: parsed JSON, or a string for non-JSON bodies (CSV reports, captions).
+  // A failed request throws an Error whose message holds the HTTP status and Google's error body.
+  request(options: {
+    api: "youtube" | "youtubeAnalytics" | "youtubeReporting";
+    path: string;   // the method's path from the description, with {name} parts filled in: "youtube/v3/videos", "v2/reports"
+    query?: Record<string, string | number | boolean | Array<string | number>>;
+  }): Promise<any>;
+};
+
+At most ${MAX_REQUESTS_PER_CALL} requests per call. There is no other network access, and no way to send POST, PUT or DELETE. The request is authorized as the channel owner: "mine: true" and "ids: 'channel==MINE'" refer to the connected channel.
+
+Examples:
+
+// The channel and its statistics
+async () => (await youtube.request({ api: "youtube", path: "youtube/v3/channels", query: { part: "snippet,statistics,contentDetails", mine: true } })).items
+
+// Views and watch time by day
+async () => youtube.request({ api: "youtubeAnalytics", path: "v2/reports", query: {
+  ids: "channel==MINE", startDate: "2026-11-01", endDate: "2026-11-30",
+  metrics: "views,estimatedMinutesWatched,averageViewDuration", dimensions: "day", sort: "day" } })
+
+// Titles of the latest uploads, two requests in one call
+async () => {
+  const [channel] = (await youtube.request({ api: "youtube", path: "youtube/v3/channels", query: { part: "contentDetails", mine: true } })).items;
+  const uploads = await youtube.request({ api: "youtube", path: "youtube/v3/playlistItems", query: {
+    part: "snippet", playlistId: channel.contentDetails.relatedPlaylists.uploads, maxResults: 50 } });
+  return uploads.items.map((item) => ({ id: item.snippet.resourceId.videoId, title: item.snippet.title, published: item.snippet.publishedAt }));
+}`;
+
+export function buildServer(deps: ToolDeps): McpServer {
+  const server = new McpServer({ name: "youtube-codemode-mcp", version: "1.0.0" });
+
+  server.registerTool(
+    "search",
+    {
+      title: "Search the YouTube API description",
+      description: SEARCH_DESCRIPTION,
+      inputSchema: z.object({
+        code: z.string().min(1).describe("JavaScript function that reads `spec` and returns the result"),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ code }) =>
+      answer(async () => runInSandbox(code, { globals: { spec: await deps.loadSpec() } })),
+  );
+
+  server.registerTool(
+    "execute",
+    {
+      title: "Read YouTube channel data",
+      description: EXECUTE_DESCRIPTION,
+      inputSchema: z.object({
+        code: z.string().min(1).describe("Async JavaScript function that calls youtube.request() and returns the result"),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    ({ code }) =>
+      answer(async () => {
+        let sent = 0;
+        // A failure the code did not catch surfaces as a SandboxError with the same message.
+        return runInSandbox(code, {
+          functions: {
+            "youtube.request": async (options) => {
+              if (++sent > MAX_REQUESTS_PER_CALL) {
+                throw new GoogleError(
+                  `This call already sent ${MAX_REQUESTS_PER_CALL} requests, the limit for one call. Return what you have and continue in another call.`,
+                );
+              }
+              return deps.request((options ?? {}) as ApiRequest);
+            },
+          },
+        });
+      }),
+  );
+
+  return server;
+}

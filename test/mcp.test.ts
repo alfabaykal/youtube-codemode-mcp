@@ -1,0 +1,293 @@
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { createMcpHandler } from "agents/mcp/server";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { loadSpec } from "../src/discovery";
+import { buildServer, MAX_RESULT_CHARS, type ToolDeps } from "../src/mcp";
+import { apiRequest, connectChannel, MAX_RESPONSE_BYTES } from "../src/google";
+import { MAX_REQUESTS_PER_CALL } from "../src/mcp";
+import { FakeGoogle, googleDeps, isolatedKv, ManualClock, ownerAccount } from "./fakes";
+
+async function setup() {
+  const google = new FakeGoogle();
+  const clock = new ManualClock(1_800_000_000);
+  const kv = isolatedKv(env.DATA_KV);
+  const discovery = { kv, fetch: google.fetch, now: clock.now };
+  const googleAccess = googleDeps(kv, google, clock);
+  const deps: ToolDeps = {
+    loadSpec: () => loadSpec(discovery),
+    request: (request) => apiRequest(googleAccess, request),
+  };
+  const account = ownerAccount();
+  /** The owner signs in at /setup. */
+  const connect = () => connectChannel(googleAccess, google.signIn(account));
+  const handler = createMcpHandler(() => buildServer(deps));
+  const client = new Client({ name: "test", version: "1.0.0" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL("http://localhost/mcp"), {
+      fetch: (url, init) => {
+        // A Request built in code has no Host header; Cloudflare's edge always sets one.
+        const request = new Request(url, init);
+        request.headers.set("Host", "localhost");
+        return handler.fetch(request);
+      },
+    }),
+  );
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name, arguments: args });
+    const text = (result.content as { type: string; text: string }[])[0]!.text;
+    return { isError: result.isError === true, text, json: () => JSON.parse(text) };
+  };
+  const execute = (code: string) => call("execute", { code });
+  return { google, clock, client, call, execute, connect, account };
+}
+
+describe("search", () => {
+  it("is listed beside execute, both read-only", async () => {
+    const { client } = await setup();
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).toEqual(["search", "execute"]);
+    expect(tools.map((tool) => tool.annotations?.readOnlyHint)).toEqual([true, true]);
+  });
+
+  it("runs the code over the API description", async () => {
+    const { call } = await setup();
+    const result = await call("search", {
+      code: `() => Object.entries(spec).map(([api, doc]) => [api, doc.resources.videos.methods.list.id])`,
+    });
+    expect(result.isError).toBe(false);
+    expect(result.json()).toEqual([
+      ["youtube", "youtube.videos.list"],
+      ["youtubeAnalytics", "youtubeAnalytics.videos.list"],
+      ["youtubeReporting", "youtubeReporting.videos.list"],
+    ]);
+  });
+
+  it("shows no method that changes the channel", async () => {
+    const { call } = await setup();
+    const result = await call("search", {
+      code: `() => {
+        const verbs = new Set();
+        const walk = (resources = {}) => Object.values(resources).forEach((r) => {
+          Object.values(r.methods ?? {}).forEach((m) => verbs.add(m.httpMethod));
+          walk(r.resources);
+        });
+        Object.values(spec).forEach((doc) => walk(doc.resources));
+        return [...verbs];
+      }`,
+    });
+    expect(result.json()).toEqual(["GET"]);
+  });
+
+  it("returns an exception in the code as a tool error", async () => {
+    const { call } = await setup();
+    const result = await call("search", { code: `() => spec.nothing.here` });
+    expect(result.isError).toBe(true);
+    expect(result.text).toMatch(/TypeError/);
+  });
+
+  it("says so when Google's description cannot be loaded", async () => {
+    const { google, call } = await setup();
+    google.down = true;
+    const result = await call("search", { code: `() => 1` });
+    expect(result.isError).toBe(true);
+    expect(result.text).toMatch(/Could not load the API description/);
+  });
+
+  it("cuts a result that is too long and says how long it was", async () => {
+    const { call } = await setup();
+    const result = await call("search", { code: `() => "x".repeat(${MAX_RESULT_CHARS * 2})` });
+    expect(result.isError).toBe(false);
+    expect(result.text.startsWith('"xxx')).toBe(true);
+    expect(result.text).toContain(`the result is ${MAX_RESULT_CHARS * 2 + 2} characters`);
+    expect(result.text.length).toBeLessThan(MAX_RESULT_CHARS + 300);
+  });
+});
+
+describe("execute", () => {
+  it("sends the request to Google as the channel owner and returns the answer", async () => {
+    const { google, execute, connect } = await setup();
+    await connect();
+    google.api = (url) => Response.json({ items: [{ id: url.searchParams.get("id") }] });
+    const result = await execute(`async () => {
+      const response = await youtube.request({
+        api: "youtube", path: "youtube/v3/videos",
+        query: { part: ["snippet", "statistics"], id: "abc", maxResults: 5, mine: true, skipped: undefined },
+      });
+      return response.items[0].id;
+    }`);
+    expect(result.isError).toBe(false);
+    expect(result.json()).toBe("abc");
+    expect(google.apiCalls).toHaveLength(1);
+    const { method, url } = google.apiCalls[0]!;
+    expect(method).toBe("GET");
+    expect(url.href).toBe(
+      "https://youtube.googleapis.com/youtube/v3/videos?part=snippet&part=statistics&id=abc&maxResults=5&mine=true",
+    );
+  });
+
+  it("reaches each of the three APIs", async () => {
+    const { google, execute, connect } = await setup();
+    await connect();
+    await execute(`async () => {
+      await youtube.request({ api: "youtube", path: "youtube/v3/channels" });
+      await youtube.request({ api: "youtubeAnalytics", path: "v2/reports" });
+      await youtube.request({ api: "youtubeReporting", path: "v1/jobs" });
+    }`);
+    expect(google.apiCalls.map((call) => call.url.origin + call.url.pathname)).toEqual([
+      "https://youtube.googleapis.com/youtube/v3/channels",
+      "https://youtubeanalytics.googleapis.com/v2/reports",
+      "https://youtubereporting.googleapis.com/v1/jobs",
+    ]);
+  });
+
+  it("combines several requests in one call", async () => {
+    const { google, execute, connect } = await setup();
+    await connect();
+    google.api = (url) => {
+      const page = Number(url.searchParams.get("pageToken") ?? 1);
+      return Response.json({ items: [page * 10], ...(page < 3 ? { nextPageToken: page + 1 } : {}) });
+    };
+    const result = await execute(`async () => {
+      const items = [];
+      let pageToken;
+      do {
+        const page = await youtube.request({ api: "youtube", path: "youtube/v3/playlistItems", query: { pageToken } });
+        items.push(...page.items);
+        pageToken = page.nextPageToken;
+      } while (pageToken);
+      return items;
+    }`);
+    expect(result.json()).toEqual([10, 20, 30]);
+  });
+
+  it("returns a body that is not JSON as a string", async () => {
+    const { google, execute, connect } = await setup();
+    await connect();
+    google.api = () => new Response("date,views\n2026-12-01,7\n", { headers: { "content-type": "text/csv" } });
+    const result = await execute(`async () => {
+      const csv = await youtube.request({ api: "youtubeReporting", path: "v1/media/report", query: { alt: "media" } });
+      return csv.split("\\n")[1];
+    }`);
+    expect(result.json()).toBe("2026-12-01,7");
+  });
+
+  it("lets the code handle an error from Google, with its status and body", async () => {
+    const { google, execute, connect } = await setup();
+    await connect();
+    google.api = () => Response.json({ error: { message: "Unknown metric: vews" } }, { status: 400 });
+    const result = await execute(`async () => {
+      try { await youtube.request({ api: "youtubeAnalytics", path: "v2/reports" }); }
+      catch (error) { return error.message; }
+    }`);
+    expect(result.json()).toMatch(/HTTP 400.*Unknown metric: vews/);
+  });
+
+  it("reports an error from Google that the code did not handle", async () => {
+    const { google, execute, connect } = await setup();
+    await connect();
+    google.api = () => Response.json({ error: { message: "quotaExceeded" } }, { status: 403 });
+    const result = await execute(`async () => youtube.request({ api: "youtube", path: "youtube/v3/videos" })`);
+    expect(result.isError).toBe(true);
+    expect(result.text).toMatch(/HTTP 403.*quotaExceeded/);
+  });
+
+  it("sends nothing outside the three APIs", async () => {
+    const { google, execute, connect } = await setup();
+    await connect();
+    const before = google.requests.length;
+    const result = await execute(`async () => {
+      const attempts = [
+        { api: "gmail", path: "gmail/v1/users/me/messages" },
+        { api: "constructor", path: "x" },
+        { api: "youtube", path: "https://evil.example/steal" },
+        { api: "youtube", path: "//evil.example/steal" },
+        { api: "youtube", path: String.fromCharCode(92, 92) + "evil.example/steal" },
+        { api: "youtube" },
+        undefined,
+      ];
+      const outcomes = [];
+      for (const attempt of attempts) {
+        try { await youtube.request(attempt); outcomes.push("sent"); } catch { outcomes.push("refused"); }
+      }
+      return outcomes;
+    }`);
+    expect(result.json()).toEqual(Array(7).fill("refused"));
+    expect(google.requests.length).toBe(before);
+  });
+
+  it("explains how to connect the channel when nobody signed in", async () => {
+    const { google, execute } = await setup();
+    const result = await execute(`async () => youtube.request({ api: "youtube", path: "youtube/v3/channels" })`);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("https://example.com/setup");
+    expect(google.apiCalls).toEqual([]);
+  });
+
+  it("reuses the access token until it is about to expire, then gets a new one", async () => {
+    const { google, clock, execute, connect } = await setup();
+    await connect();
+    const once = `async () => youtube.request({ api: "youtube", path: "youtube/v3/channels" })`;
+    await execute(once);
+    clock.advance(3600 - 61);
+    await execute(once);
+    expect(google.tokenRequests.map((form) => form.get("grant_type"))).toEqual(["authorization_code"]);
+    clock.advance(2);
+    const result = await execute(once);
+    expect(result.isError).toBe(false);
+    expect(google.tokenRequests.map((form) => form.get("grant_type"))).toEqual([
+      "authorization_code",
+      "refresh_token",
+    ]);
+  });
+
+  it("gets a new access token when Google rejects the cached one early", async () => {
+    const { google, execute, connect } = await setup();
+    await connect();
+    google.expireAccessTokens();
+    const result = await execute(`async () => youtube.request({ api: "youtube", path: "youtube/v3/channels" })`);
+    expect(result.isError).toBe(false);
+    expect(google.apiCalls).toHaveLength(1);
+  });
+
+  it("asks for a new sign-in when the owner withdrew access", async () => {
+    const { google, execute, connect, account } = await setup();
+    await connect();
+    google.revokeAccess(account);
+    const result = await execute(`async () => youtube.request({ api: "youtube", path: "youtube/v3/channels" })`);
+    expect(result.isError).toBe(true);
+    expect(result.text).toMatch(/sign in again at https:\/\/example\.com\/setup/);
+  });
+
+  it("stops at the request limit of one call", async () => {
+    const { google, execute, connect } = await setup();
+    await connect();
+    const result = await execute(`async () => {
+      for (let i = 0; i < ${MAX_REQUESTS_PER_CALL + 5}; i++) {
+        await youtube.request({ api: "youtube", path: "youtube/v3/videos", query: { i } });
+      }
+    }`);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(`already sent ${MAX_REQUESTS_PER_CALL} requests`);
+    expect(google.apiCalls).toHaveLength(MAX_REQUESTS_PER_CALL);
+  });
+
+  it("refuses a response too large for the sandbox", async () => {
+    const { google, execute, connect } = await setup();
+    await connect();
+    google.api = () => new Response("x".repeat(MAX_RESPONSE_BYTES + 1), { headers: { "content-type": "text/csv" } });
+    const result = await execute(`async () => youtube.request({ api: "youtubeReporting", path: "v1/media/big" })`);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("larger than 2 MB");
+  });
+
+  it("gives the code no other way to the network or to the token", async () => {
+    const { execute, connect } = await setup();
+    await connect();
+    const result = await execute(`async () => ({
+      globals: Object.getOwnPropertyNames(globalThis).filter((name) => /fetch|token|env|secret|kv/i.test(name)),
+      youtube: Object.keys(youtube),
+    })`);
+    expect(result.json()).toEqual({ globals: [], youtube: ["request"] });
+  });
+});

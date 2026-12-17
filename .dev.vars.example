@@ -1,0 +1,5 @@
+# Password for connecting from Claude and for the /setup page. 24 characters or more.
+OWNER_PASSWORD=
+# OAuth client of your Google Cloud project (type: Web application).
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=

@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "youtube-codemode-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // global_fetch_strictly_public: required by the OAuth provider for
+  // Client ID Metadata Documents (SSRF protection).
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "observability": { "enabled": true },
+  // No ids: Wrangler creates both namespaces in your account on the first deploy.
+  "kv_namespaces": [
+    // Tokens and clients of the OAuth server that Claude connects to.
+    { "binding": "OAUTH_KV" },
+    // Cached Discovery documents and the channel owner's sealed Google tokens.
+    { "binding": "DATA_KV" }
+  ]
+  // Secrets (wrangler secret put), see .dev.vars.example:
+  //   OWNER_PASSWORD        password for connecting from Claude and for /setup, 24+ characters
+  //   GOOGLE_CLIENT_ID      OAuth client of your Google Cloud project
+  //   GOOGLE_CLIENT_SECRET  its secret
+  //   CHANNEL_HANDLE        optional, e.g. @mychannel: accept only this channel's owner
+}
