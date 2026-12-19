@@ -374,6 +374,24 @@ describe("the setup page", () => {
   });
 });
 
+describe("forms", () => {
+  it("answers 400 to a POST that carries no form", async () => {
+    const browser = new Browser();
+    await signInWithGoogle(browser, new URL(`${ORIGIN}/sign-in`), ownerAccount());
+    const bodies: RequestInit[] = [
+      {},
+      { body: JSON.stringify({ accept: "yes" }), headers: { Origin: ORIGIN, "content-type": "application/json" } },
+    ];
+    for (const path of ["/sign-in", "/consent", "/setup"]) {
+      for (const init of bodies) {
+        const response = await browser.open(path, { method: "POST", headers: { Origin: ORIGIN }, ...init });
+        expect(response.status, path).toBe(400);
+        expect(await response.text()).toContain("The request carried no form.");
+      }
+    }
+  });
+});
+
 describe("invite links", () => {
   it("let another author connect their channel from their own browser", async () => {
     const owner = new Browser();

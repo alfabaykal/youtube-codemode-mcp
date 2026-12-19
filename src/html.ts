@@ -27,6 +27,19 @@ export function redirect(location: string, headers = new Headers()): Response {
   return new Response(null, { status: 302, headers });
 }
 
+/** The fields of a submitted form, or null when the body is not a form. */
+export async function formOf(request: Request): Promise<FormData | null> {
+  try {
+    return await request.formData();
+  } catch (error) {
+    // The runtime throws a TypeError for a missing or wrong Content-Type and for a malformed body.
+    if (error instanceof TypeError) return null;
+    throw error;
+  }
+}
+
+export const notAForm = () => page("Bad request", "<p>The request carried no form.</p>", 400);
+
 /**
  * Whether a form was sent from a page of this server. Browsers name the page's
  * origin in the Origin header of every POST, so a form on another site that

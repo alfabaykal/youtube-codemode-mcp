@@ -1,6 +1,6 @@
 import { answerFromGoogle, CALLBACK_PATH, sendToGoogle, type ConnectDeps, type GoogleAnswer } from "./connect";
 import { connectChannel, disconnectChannel, GoogleError, listConnections, type Connection } from "./google";
-import { escape, fromThisSite, page } from "./html";
+import { escape, formOf, fromThisSite, notAForm, page } from "./html";
 import { createInvite, finishInvite, isInviteAnswer } from "./invite";
 import { signInForm } from "./signin";
 
@@ -72,7 +72,8 @@ async function invite(deps: SetupDeps): Promise<Response> {
 }
 
 async function begin(request: Request, deps: SetupDeps): Promise<Response> {
-  const form = await request.formData();
+  const form = await formOf(request);
+  if (!form) return notAForm();
   const channelId = form.get("disconnect");
   if (channelId !== null) return disconnect(deps, String(channelId));
   if (form.get("invite") !== null) return invite(deps);

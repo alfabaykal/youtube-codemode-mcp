@@ -1,7 +1,7 @@
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { isAPIError } from "better-auth/api";
 import { CONSENT_PATH, ERROR_PATH, SIGN_IN_PATH, type Auth } from "./auth";
-import { escape, fromThisSite, page, redirect } from "./html";
+import { escape, formOf, fromThisSite, notAForm, page, redirect } from "./html";
 
 /**
  * The pages of a sign-in: "Sign in with Google", the owner's consent when an
@@ -43,7 +43,8 @@ function signInPage(request: Request): Response {
 }
 
 async function startSignIn(request: Request, deps: SignInDeps): Promise<Response> {
-  const form = await request.formData();
+  const form = await formOf(request);
+  if (!form) return notAForm();
   const oauthQuery = String(form.get("oauth_query") ?? "");
   try {
     const { headers, response } = await deps.auth.api.signInSocial({
@@ -107,7 +108,8 @@ ${loopback}
 }
 
 async function answerConsent(request: Request, deps: SignInDeps): Promise<Response> {
-  const form = await request.formData();
+  const form = await formOf(request);
+  if (!form) return notAForm();
   try {
     const { url } = await deps.auth.api.oauth2Consent({
       body: { accept: form.get("accept") === "yes", oauth_query: String(form.get("oauth_query") ?? "") },
