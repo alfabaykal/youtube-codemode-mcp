@@ -414,6 +414,26 @@ describe("invite links", () => {
   });
 });
 
+describe("page files", () => {
+  it("serves every font and icon a page links to", async () => {
+    const html = await (await serve(new Request(`${ORIGIN}/`))).text();
+    const paths = [...html.matchAll(/(?:url\(|href=")(\/(?:fonts\/|favicon)[^)"]+)/g)].map((match) => match[1]!);
+    expect(new Set(paths).size).toBe(3);
+    for (const path of new Set(paths)) {
+      const response = await serve(new Request(`${ORIGIN}${path}`), { ...env, OWNER_EMAIL: "", AUTH_SECRET: "" });
+      expect(response.status, path).toBe(200);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (path.endsWith(".woff2")) {
+        expect(response.headers.get("Content-Type")).toBe("font/woff2");
+        expect(new TextDecoder().decode(bytes.slice(0, 4))).toBe("wOF2");
+      } else {
+        expect(response.headers.get("Content-Type")).toBe("image/svg+xml");
+        expect(new TextDecoder().decode(bytes)).toContain("<svg");
+      }
+    }
+  });
+});
+
 describe("configuration", () => {
   it("names the secrets that are missing", async () => {
     const response = await serve(new Request(`${ORIGIN}/setup`), {

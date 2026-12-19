@@ -113,10 +113,10 @@ npm run deploy
 
 For `wrangler dev`, copy `.dev.vars.example` to `.dev.vars`, fill it in, and create the local tables with `npx wrangler d1 migrations apply DB --local`.
 
-The pages share one frame in `src/html.ts`. Their font and icon are in `public/`, which Cloudflare serves as static assets without running the Worker.
+The pages share one frame in `src/html.ts`. The Worker serves their font and icon itself (`src/static.ts`), so the pages look the same wherever the server runs.
 
 The tables come from Better Auth's schema and the plugin in `src/store.ts`. After changing either, write the next migration with `npm run db:generate -- --output migrations/0002_<what-changed>.sql`: it compares the schema with the migrations already in `migrations/` and writes only what is missing.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The font in `public/fonts/` is Fira Sans Condensed under the SIL Open Font License, see [OFL.txt](public/fonts/OFL.txt).
+MIT, see [LICENSE](LICENSE). The font in `src/fonts/` is Fira Sans Condensed under the SIL Open Font License, see [OFL.txt](src/fonts/OFL.txt).

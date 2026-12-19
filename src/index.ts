@@ -15,6 +15,7 @@ import { buildServer } from "./mcp";
 import { fetchClientMetadataResource, outbound } from "./outbound";
 import { handleInvite } from "./invite";
 import { handlePage } from "./pages";
+import { handleStatic } from "./static";
 import { handleSetup } from "./setup";
 import { handleSignIn } from "./signin";
 import { cacheStore, channelStore, onceStore } from "./store";
@@ -136,7 +137,7 @@ const apps = new Map<string, ReturnType<typeof appFor>>();
 
 export default {
   async fetch(request, env) {
-    const publicPage = handlePage(request);
+    const publicPage = handleStatic(request) ?? handlePage(request);
     if (publicPage) return publicPage;
     const missing = missingSettings(env);
     if (missing.length > 0) {

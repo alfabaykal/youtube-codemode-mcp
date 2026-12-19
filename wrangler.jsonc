@@ -8,8 +8,8 @@
   // from the zone's origin server.
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "observability": { "enabled": true },
-  // The pages' fonts and icon. A request for one of these files never reaches the Worker.
-  "assets": { "directory": "./public" },
+  // The pages' font, imported as bytes and served by the Worker itself (src/static.ts).
+  "rules": [{ "type": "Data", "globs": ["**/*.woff2"], "fallthrough": true }],
   // No id: the first `wrangler deploy` creates the database in your account.
   // `npm run deploy` applies the migrations in migrations/ to it, then deploys.
   // Sign-in records, MCP clients, connected channels and the API description cache.

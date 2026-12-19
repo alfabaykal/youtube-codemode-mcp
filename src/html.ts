@@ -1,7 +1,8 @@
+import { CYRILLIC_FONT_PATH, ICON_PATH, LATIN_FONT_PATH } from "./static";
+
 /**
  * The frame every page of this server shares: the same header, type, colours
- * and footer, in light and dark. The fonts and the icon are static assets in
- * public/.
+ * and footer, in light and dark.
  */
 
 export const PRIVACY_PATH = "/privacy";
@@ -16,9 +17,9 @@ const CYRILLIC = "U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116";
 
 const STYLE = `
 @font-face { font-family: "Fira Sans Condensed"; font-weight: 600; font-display: swap;
-  src: url(/fonts/fira-sans-condensed-latin-600.woff2) format("woff2"); unicode-range: ${LATIN}; }
+  src: url(${LATIN_FONT_PATH}) format("woff2"); unicode-range: ${LATIN}; }
 @font-face { font-family: "Fira Sans Condensed"; font-weight: 600; font-display: swap;
-  src: url(/fonts/fira-sans-condensed-cyrillic-600.woff2) format("woff2"); unicode-range: ${CYRILLIC}; }
+  src: url(${CYRILLIC_FONT_PATH}) format("woff2"); unicode-range: ${CYRILLIC}; }
 :root {
   color-scheme: light dark;
   --page: #f3f4f6; --raised: #ffffff; --ink: #16181d; --muted: #545b68; --rule: #d8dce2;
@@ -141,8 +142,8 @@ export function page(title: string, body: string, status = 200, headers = new He
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>${escape(title)} – youtube-codemode-mcp</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/fonts/fira-sans-condensed-latin-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="${ICON_PATH}" type="image/svg+xml">
+<link rel="preload" href="${LATIN_FONT_PATH}" as="font" type="font/woff2" crossorigin>
 <style>${STYLE}</style>
 <body>
 <header class="frame"><a class="wordmark" href="/">${MARK}youtube-codemode-mcp</a></header>
