@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ПРОТОТИП · доступ в youtube-codemode-mcp</title>
+<style>
+  :root {
+    --accent: #2457d6;
+    --accent-soft: #edf2ff;
+    --text: #1b1d21;
+    --muted: #6a7079;
+    --line: #e3e6ea;
+    --bad: #a3261b;
+    --bad-soft: #fdf1ef;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: #f7f8f9; }
+  main { max-width: 1240px; margin: 0 auto; padding: 28px 20px 64px; }
+  .tag { display: inline-block; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; background: #fff; }
+  h1 { font-size: 24px; margin: 10px 0 6px; }
+  .intro { max-width: 78ch; color: #33373d; margin: 0 0 8px; }
+  details { max-width: 78ch; margin-top: 8px; }
+  summary { cursor: pointer; color: var(--accent); }
+  details ol { margin: 8px 0 0; padding-left: 22px; color: #33373d; }
+  .grid { display: grid; grid-template-columns: 1fr; gap: 20px; margin-top: 22px; }
+  @media (min-width: 1000px) {
+    .grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+    .controls { position: sticky; top: 14px; align-self: start; max-height: calc(100vh - 28px); overflow: auto; }
+  }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  h3 { font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin: 18px 0 6px; }
+  h3:first-of-type { margin-top: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; font-weight: 600; color: var(--muted); }
+  tr.changed td { background: var(--accent-soft); }
+  tr.changed td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+  .empty { color: var(--muted); font-size: 14px; padding: 4px 0; }
+  .last { border-radius: 8px; padding: 10px 12px; font-size: 14px; margin-bottom: 12px; }
+  .last.ok { background: var(--accent-soft); }
+  .last.no { background: var(--bad-soft); color: var(--bad); }
+  .last.none { background: #f3f4f6; color: var(--muted); }
+  .no-access { color: var(--muted); }
+  .why { font-size: 13px; color: var(--muted); }
+  button { font: inherit; font-size: 14px; border: 1px solid var(--line); background: #fff; color: var(--text); border-radius: 6px; padding: 6px 10px; cursor: pointer; text-align: left; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { color: #a9aeb5; cursor: default; }
+  button.next { border-color: var(--accent); background: var(--accent); color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+  select { font: inherit; font-size: 14px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--text); }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .tabs button.active { border-color: var(--accent); color: var(--accent); }
+  .scenario-text { color: #33373d; margin: 0 0 8px; }
+  ol.steps { margin: 6px 0 10px; padding-left: 22px; }
+  ol.steps li { margin: 6px 0; }
+  ol.steps li .result { display: block; font-size: 13px; margin-top: 2px; }
+  ol.steps li .result.ok { color: var(--accent); }
+  ol.steps li .result.no { color: var(--bad); }
+  .person { margin-bottom: 10px; }
+  .person-head { font-weight: 600; }
+  .person-head span { font-weight: 400; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <span class="tag">Прототип · выбросить после решения</span>
+  <h1>Кто что может в youtube-codemode-mcp</h1>
+  <p class="intro">
+    Вопрос: правильно ли устроен доступ? Кто может войти, кто чей канал видит и что Claude каждого человека
+    может с этим каналом сделать. Настоящих Google и YouTube здесь нет. «Войти через Google» — это просто
+    кнопка, а «подключить канал» означает, что у этого Google-аккаунта такой канал есть. Проходи сценарии
+    или нажимай кнопки в любом порядке и смотри, что меняется (изменившиеся строки подсвечены). Если где-то
+    хочется сказать «так быть не должно», значит, нашлась ошибка в замысле.
+  </p>
+  <details>
+    <summary>Правила, которые проверяет прототип</summary>
+    <ol>
+      <li>Админ задаётся секретом ADMIN_EMAIL. Его одобрять не нужно, заблокировать нельзя. При первом входе он забирает каналы, подключённые в старой версии с паролем.</li>
+      <li>Все остальные после входа ждут одобрения. Пока заявка висит, нельзя подключить ни Claude, ни канал.</li>
+      <li>Приглашение к каналу одобряет человека в сервисе целиком, даже если он ещё ни разу не входил.</li>
+      <li>Блокировка от админа сильнее приглашения.</li>
+      <li>Канал принадлежит тому, кто его подключил. Второй раз его подключить нельзя, и кто владелец, сервис не говорит.</li>
+      <li>Приглашать, менять права, убирать доступ и отключать канал может только его владелец.</li>
+      <li>При отключении канала удаляются и все выданные к нему доступы. Если подключить канал заново, не отключая (например, ради новых прав Google), доступы сохраняются.</li>
+      <li>Канал работает через Google-аккаунт владельца. Если владелец заблокирован, приглашённые тоже теряют доступ.</li>
+      <li>Claude видит свои каналы и те, куда пригласили. execute только читает, change меняет. При правах «только чтение» change запрещён.</li>
+    </ol>
+  </details>
+
+  <div class="grid">
+    <div class="state">
+      <section class="card">
+        <h2>Что сейчас в системе</h2>
+        <div id="last-state"></div>
+        <h3>Люди</h3>
+        <div id="people"></div>
+        <h3>Каналы</h3>
+        <div id="channels"></div>
+        <h3>Что видит Claude каждого человека</h3>
+        <div id="claude"></div>
+      </section>
+    </div>
+
+    <div class="controls">
+      <section class="card">
+        <h2>Сценарии</h2>
+        <div class="tabs" id="tabs"></div>
+        <p class="scenario-text" id="scenario-text"></p>
+        <ol class="steps" id="steps"></ol>
+        <button id="restart">Начать сценарий заново</button>
+      </section>
+
+      <section class="card">
+        <h2>Свободная игра</h2>
+        <div class="row">
+          <label>Кто действует<select id="actor"></select></label>
+          <label>Канал<select id="channel"></select></label>
+        </div>
+        <div class="row">
+          <label>О ком (для приглашений и админа)<select id="target"></select></label>
+          <label>Права<select id="role">
+            <option value="read">только чтение</option>
+            <option value="write">чтение и изменения</option>
+          </select></label>
+        </div>
+        <h3>Вход и Claude</h3>
+        <div class="row">
+          <button data-act="signIn">Войти через Google</button>
+          <button data-act="claude">Подключить Claude</button>
+          <button data-act="read">Claude читает канал (execute)</button>
+          <button data-act="change">Claude меняет канал (change)</button>
+        </div>
+        <h3>Каналы</h3>
+        <div class="row">
+          <button data-act="connect">Подключить канал</button>
+          <button data-act="disconnect">Отключить канал</button>
+          <button data-act="invite">Пригласить или изменить права</button>
+          <button data-act="revoke">Убрать доступ</button>
+        </div>
+        <h3>Админ (действует «Кто»)</h3>
+        <div class="row">
+          <button data-act="approve">Одобрить «о ком»</button>
+          <button data-act="block">Заблокировать «о ком»</button>
+        </div>
+        <button id="blank">Чистый лист (как сразу после обновления)</button>
+      </section>
+    </div>
+  </div>
+</main>
+
+<!-- ===== Логика доступа: чистый модуль без DOM. Его и переносить в настоящий код. ===== -->
+<script>
+const Access = (() => {
+  const ROLE_TEXT = { read: "только чтение", write: "чтение и изменения", owner: "владелец" };
+
+  const clone = (value) => JSON.parse(JSON.stringify(value));
+  const norm = (email) => String(email).trim().toLowerCase();
+  const done = (state, ok, message) => { state.last = { ok, message }; return state; };
+  const isAdmin = (state, email) => norm(email) === state.adminEmail;
+  const grantOf = (state, channelId, email) =>
+    state.grants.find((g) => g.channelId === channelId && g.email === email);
+
+  /** Состояние сразу после обновления: каналы старой версии ещё без владельца. */
+  function initialState({ adminEmail, legacyChannels = [] }) {
+    const channels = {};
+    for (const c of legacyChannels) channels[c.id] = { id: c.id, title: c.title, owner: null };
+    return { adminEmail: norm(adminEmail), users: {}, channels, grants: [], claude: {}, last: null };
+  }
+
+  /** Почему человек не может пользоваться сервисом, или null, если может. */
+  function notApproved(state, email) {
+    const user = state.users[email];
+    if (!user) return "сначала нужно войти через Google";
+    if (user.status === "pending") return "заявка ещё не одобрена админом";
+    if (user.status === "blocked") return "пользователь заблокирован админом";
+    return null;
+  }
+
+  /** Права человека на канал: { role } или { denied: причина }. Статус самого человека не проверяет. */
+  function accessTo(state, email, channelId) {
+    const channel = state.channels[channelId];
+    if (!channel) return { denied: "такой канал не подключён" };
+    if (channel.owner === email) return { role: "owner" };
+    const grant = grantOf(state, channelId, email);
+    if (!grant) return { denied: "этого канала нет среди доступных" };
+    const owner = state.users[channel.owner];
+    if (!owner || owner.status !== "approved") return { denied: "владелец канала заблокирован, канал недоступен" };
+    return { role: grant.role };
+  }
+
+  const handlers = {
+    signIn(s, a) {
+      const email = norm(a.email);
+      if (isAdmin(s, email)) {
+                s.users[email] = { email, status: "approved", via: "admin-email" };
+        const claimed = Object.values(s.channels).filter((c) => c.owner === null);
+        for (const c of claimed) c.owner = email;
+        if (claimed.length) {
+          return done(s, true, `Вход через Google: ${email} (админ). Каналы старой версии перешли к админу: ${claimed.map((c) => `«${c.title}»`).join(", ")}`);
+        }
+        return done(s, true, `Вход через Google: ${email} (админ)`);
+      }
+      const user = s.users[email];
+      if (user) {
+        if (user.status === "blocked") return done(s, false, `Вход через Google: ${email}. Доступа нет: заблокировано админом`);
+        if (user.status === "pending") return done(s, true, `Вход через Google: ${email}. Заявка всё ещё ждёт одобрения`);
+        return done(s, true, `Вход через Google: ${email}`);
+      }
+      const invited = s.grants.some((g) => g.email === email);
+      s.users[email] = invited
+        ? { email, status: "approved", via: "invite" }
+        : { email, status: "pending", via: null };
+      return done(s, true, invited
+        ? `Вход через Google: ${email}. Заявка сразу одобрена: есть приглашение к каналу`
+        : `Вход через Google: ${email}. Заявка ждёт одобрения админа`);
+    },
+
+    approve(s, a) {
+      const by = norm(a.by), email = norm(a.email);
+      if (!isAdmin(s, by)) return done(s, false, `${by} не админ: одобрять может только админ`);
+      const user = s.users[email];
+      if (!user) return done(s, false, `${email}: входа ещё не было, одобрять нечего`);
+      if (user.status === "approved") return done(s, false, `${email}: уже одобрено`);
+      user.status = "approved";
+      user.via = "admin";
+      return done(s, true, `${email}: заявка одобрена админом`);
+    },
+
+    block(s, a) {
+      const by = norm(a.by), email = norm(a.email);
+      if (!isAdmin(s, by)) return done(s, false, `${by} не админ: блокировать может только админ`);
+      if (isAdmin(s, email)) return done(s, false, "Админа заблокировать нельзя: он задан секретом ADMIN_EMAIL");
+      const user = s.users[email];
+      if (!user) return done(s, false, `${email}: входа ещё не было`);
+      if (user.status === "blocked") return done(s, false, `${email}: уже заблокировано`);
+      const wasPending = user.status === "pending";
+      user.status = "blocked";
+      user.via = null;
+      return done(s, true, wasPending ? `${email}: заявка отклонена админом` : `${email}: доступ заблокирован админом`);
+    },
+
+    connectChannel(s, a) {
+      const email = norm(a.email);
+      const why = notApproved(s, email);
+      if (why) return done(s, false, `${email} не может подключить канал: ${why}`);
+      const existing = s.channels[a.channelId];
+      if (existing && existing.owner === email) {
+        return done(s, true, `«${existing.title}» подключён заново. Выданные доступы сохранились`);
+      }
+      if (existing) {
+        return done(s, false, `«${existing.title}» уже подключён другим пользователем. Попроси у владельца приглашение`);
+      }
+      s.channels[a.channelId] = { id: a.channelId, title: a.title, owner: email };
+      return done(s, true, `«${a.title}» подключён, владелец: ${email}`);
+    },
+
+    disconnectChannel(s, a) {
+      const email = norm(a.email);
+      const channel = s.channels[a.channelId];
+      if (!channel) return done(s, false, "Этот канал не подключён");
+      if (channel.owner !== email) return done(s, false, `Отключить «${channel.title}» может только его владелец`);
+      const removed = s.grants.filter((g) => g.channelId === channel.id);
+      s.grants = s.grants.filter((g) => g.channelId !== channel.id);
+      delete s.channels[channel.id];
+      return done(s, true, `«${channel.title}» отключён` +
+        (removed.length ? `. Вместе с ним удалены доступы: ${removed.map((g) => g.email).join(", ")}` : ""));
+    },
+
+    invite(s, a) {
+      const by = norm(a.by), email = norm(a.email);
+      const channel = s.channels[a.channelId];
+      if (!channel) return done(s, false, "Этот канал не подключён");
+      if (channel.owner !== by) return done(s, false, `Приглашать к «${channel.title}» может только его владелец`);
+      const why = notApproved(s, by);
+      if (why) return done(s, false, `${by} не может приглашать: ${why}`);
+      if (email === by) return done(s, false, "Нельзя пригласить самого себя");
+      const grant = grantOf(s, channel.id, email);
+      if (grant && grant.role === a.role) return done(s, false, `${email}: права уже такие`);
+      if (grant) grant.role = a.role;
+      else s.grants.push({ channelId: channel.id, email, role: a.role });
+      const user = s.users[email];
+      let note = "";
+      if (!grant && !user) note = ". Входа ещё не было: доступ появится при первом входе";
+      if (!grant && user && user.status === "pending") {
+        user.status = "approved";
+        user.via = "invite";
+        note = ". Заявка одобрена приглашением";
+      }
+      if (user && user.status === "blocked") note = ". Но доступ заблокирован админом: приглашение заработает, только когда админ разблокирует";
+      return done(s, true, `${grant ? "Права изменены" : "Приглашение"}: ${email} → «${channel.title}», ${ROLE_TEXT[a.role]}${note}`);
+    },
+
+    revoke(s, a) {
+      const by = norm(a.by), email = norm(a.email);
+      const channel = s.channels[a.channelId];
+      if (!channel) return done(s, false, "Этот канал не подключён");
+      if (channel.owner !== by) return done(s, false, `Убирать доступ к «${channel.title}» может только его владелец`);
+      if (!grantOf(s, channel.id, email)) return done(s, false, `${email} и так не имеет доступа к «${channel.title}»`);
+      s.grants = s.grants.filter((g) => !(g.channelId === channel.id && g.email === email));
+      const user = s.users[email];
+      const note = user && user.via === "invite" ? ". Одобрение в сервисе, полученное по приглашению, остаётся" : "";
+      return done(s, true, `${email} больше не имеет доступа к «${channel.title}»${note}`);
+    },
+
+    connectClaude(s, a) {
+      const email = norm(a.email);
+      const why = notApproved(s, email);
+      if (why) return done(s, false, `Claude не подключился: ${why}`);
+      if (s.claude[email]) return done(s, true, `Claude уже подключён: ${email}`);
+      s.claude[email] = true;
+      return done(s, true, `Claude подключён: ${email}`);
+    },
+
+    callTool(s, a) {
+      const email = norm(a.email);
+      const tool = a.tool === "change" ? "change" : "execute";
+      if (!s.claude[email]) return done(s, false, `${email}: Claude не подключён`);
+      const why = notApproved(s, email);
+      if (why) return done(s, false, `${tool}: отказ, ${why}`);
+      const access = accessTo(s, email, a.channelId);
+      if (access.denied) return done(s, false, `${tool}: отказ, ${access.denied}`);
+      const channel = s.channels[a.channelId];
+      if (tool === "change" && access.role === "read") {
+        return done(s, false, `change: отказ, ${email} может только читать «${channel.title}»`);
+      }
+      return done(s, true, tool === "change"
+        ? `Claude (${email}) изменил видео на «${channel.title}»`
+        : `Claude (${email}) прочитал аналитику «${channel.title}»`);
+    },
+  };
+
+  function reduce(state, action) {
+    const s = clone(state);
+    const handler = handlers[action.type];
+    if (!handler) return done(s, false, `Неизвестное действие: ${action.type}`);
+    return handler(s, action);
+  }
+
+  /** Всё, что нужно показать: люди, каналы и что доступно Claude каждого. */
+  function view(state) {
+    const people = Object.values(state.users).map((user) => {
+      const blockedSelf = notApproved(state, user.email);
+      const channels = Object.values(state.channels)
+        .filter((c) => c.owner === user.email || grantOf(state, c.id, user.email))
+        .map((c) => {
+          const access = accessTo(state, user.email, c.id);
+          const role = access.role ?? grantOf(state, c.id, user.email)?.role;
+          const reason = blockedSelf ?? access.denied ?? null;
+          return { id: c.id, title: c.title, role, available: !reason, reason };
+        });
+      return { email: user.email, status: user.status, via: user.via, claude: !!state.claude[user.email], channels };
+    });
+    const channels = Object.values(state.channels).map((c) => ({
+      id: c.id,
+      title: c.title,
+      owner: c.owner,
+      shared: state.grants
+        .filter((g) => g.channelId === c.id)
+        .map((g) => ({ email: g.email, role: g.role, signedIn: !!state.users[g.email] })),
+    }));
+    return { people, channels };
+  }
+
+  return { initialState, reduce, view, accessTo, ROLE_TEXT };
+})();
+</script>
+
+<!-- ===== Страница-оболочка: только отрисовка и кнопки ===== -->
+<script>
+const P = {
+  me: "admin@example.com",
+  anna: "anna@example.com",
+  petya: "petya@example.com",
+  stranger: "stranger@example.com",
+};
+const PEOPLE = [
+  { email: P.me, name: "Ты (админ)", short: "Ты" },
+  { email: P.anna, name: "Аня, автор", short: "Аня" },
+  { email: P.petya, name: "Петя, продюсер", short: "Петя" },
+  { email: P.stranger, name: "Незнакомец", short: "Незнакомец" },
+];
+const CHANNELS = [
+  { id: "UC-main", title: "Твой основной канал" },
+  { id: "UC-second", title: "Твой второй канал" },
+  { id: "UC-anna", title: "Канал Ани" },
+  { id: "UC-petya", title: "Канал Пети" },
+  { id: "UC-stranger", title: "Канал незнакомца" },
+];
+const LEGACY = ["UC-main", "UC-second"];
+
+const nameOf = (email) => PEOPLE.find((p) => p.email === email)?.name ?? email;
+const titleOf = (id) => CHANNELS.find((c) => c.id === id)?.title ?? id;
+const humanize = (text) => PEOPLE.reduce((t, p) => t.split(p.email).join(p.short), text);
+const esc = (text) => String(text).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+
+const A = {
+  signIn: (who) => ({ type: "signIn", email: who }),
+  approve: (who, by = P.me) => ({ type: "approve", by, email: who }),
+  block: (who, by = P.me) => ({ type: "block", by, email: who }),
+  connect: (who, id) => ({ type: "connectChannel", email: who, channelId: id, title: titleOf(id) }),
+  disconnect: (who, id) => ({ type: "disconnectChannel", email: who, channelId: id }),
+  invite: (by, id, who, role) => ({ type: "invite", by, channelId: id, email: who, role }),
+  revoke: (by, id, who) => ({ type: "revoke", by, channelId: id, email: who }),
+  claude: (who) => ({ type: "connectClaude", email: who }),
+  read: (who, id) => ({ type: "callTool", email: who, tool: "execute", channelId: id }),
+  change: (who, id) => ({ type: "callTool", email: who, tool: "change", channelId: id }),
+};
+
+const step = (label, action, expect) => ({ label, action, expect });
+const annaReady = [A.signIn(P.me), A.signIn(P.anna), A.approve(P.anna), A.connect(P.anna, "UC-anna")];
+
+const SCENARIOS = [
+  {
+    title: "Переход со старой версии",
+    text: "Сейчас твои два канала подключены через пароль. После обновления они ждут, пока войдёт админ. Смотри: каналы сами переходят к тебе, а незнакомец, пришедший раньше, забрать их не может.",
+    prelude: [],
+    steps: [
+      step("Незнакомец входит через Google", A.signIn(P.stranger), true),
+      step("Незнакомец пытается подключить «Твой основной канал»", A.connect(P.stranger, "UC-main"), false),
+      step("Ты входишь через Google", A.signIn(P.me), true),
+      step("Ты подключаешь Claude", A.claude(P.me), true),
+      step("Твой Claude читает «Твой основной канал»", A.read(P.me, "UC-main"), true),
+      step("Твой Claude меняет «Твой второй канал»", A.change(P.me, "UC-second"), true),
+    ],
+  },
+  {
+    title: "Заявка от незнакомца",
+    text: "Кто-то нашёл ссылку и вошёл. Смотри: пока ты не одобрил заявку, он не может подключить ни Claude, ни канал. После одобрения он видит только своё.",
+    prelude: [A.signIn(P.me)],
+    steps: [
+      step("Незнакомец входит через Google", A.signIn(P.stranger), true),
+      step("Незнакомец подключает Claude", A.claude(P.stranger), false),
+      step("Незнакомец подключает свой канал", A.connect(P.stranger, "UC-stranger"), false),
+      step("Ты одобряешь незнакомца", A.approve(P.stranger), true),
+      step("Незнакомец подключает свой канал", A.connect(P.stranger, "UC-stranger"), true),
+      step("Незнакомец подключает Claude", A.claude(P.stranger), true),
+      step("Claude незнакомца читает «Твой основной канал»", A.read(P.stranger, "UC-main"), false),
+      step("Claude незнакомца читает свой канал", A.read(P.stranger, "UC-stranger"), true),
+    ],
+  },
+  {
+    title: "Продюсер по приглашению",
+    text: "Исходно: Аня одобрена и подключила свой канал. Она приглашает Петю ещё до того, как он впервые вошёл. Смотри: заявку Пети одобряет приглашение, тебе ничего нажимать не нужно. Права меняются сразу.",
+    prelude: annaReady,
+    steps: [
+      step("Аня приглашает Петю: только чтение", A.invite(P.anna, "UC-anna", P.petya, "read"), true),
+      step("Петя входит через Google", A.signIn(P.petya), true),
+      step("Петя подключает Claude", A.claude(P.petya), true),
+      step("Claude Пети читает «Канал Ани»", A.read(P.petya, "UC-anna"), true),
+      step("Claude Пети меняет «Канал Ани»", A.change(P.petya, "UC-anna"), false),
+      step("Аня даёт Пете чтение и изменения", A.invite(P.anna, "UC-anna", P.petya, "write"), true),
+      step("Claude Пети меняет «Канал Ани»", A.change(P.petya, "UC-anna"), true),
+      step("Аня убирает доступ Пети", A.revoke(P.anna, "UC-anna", P.petya), true),
+      step("Claude Пети читает «Канал Ани»", A.read(P.petya, "UC-anna"), false),
+    ],
+  },
+  {
+    title: "Спорно: приглашение одобряет целиком",
+    text: "Приглашение считается одобрением заявки. Значит, Петя, приглашённый только к каналу Ани, может подключить и свой канал. И когда Аня уберёт доступ, Петя останется одобренным в сервисе. Так и задумано?",
+    prelude: annaReady,
+    steps: [
+      step("Аня приглашает Петю: только чтение", A.invite(P.anna, "UC-anna", P.petya, "read"), true),
+      step("Петя входит через Google", A.signIn(P.petya), true),
+      step("Петя подключает свой канал", A.connect(P.petya, "UC-petya"), true),
+      step("Аня убирает доступ Пети", A.revoke(P.anna, "UC-anna", P.petya), true),
+      step("Петя подключает Claude", A.claude(P.petya), true),
+      step("Claude Пети читает свой канал", A.read(P.petya, "UC-petya"), true),
+    ],
+  },
+  {
+    title: "Блокировка владельца",
+    text: "Исходно: Петя приглашён к каналу Ани с правом изменений, у обоих подключён Claude. Ты блокируешь Аню. Смотри: перестаёт работать не только её Claude, но и доступ Пети к её каналу, потому что канал работает через Google-аккаунт Ани.",
+    prelude: [...annaReady, A.invite(P.anna, "UC-anna", P.petya, "write"), A.signIn(P.petya), A.claude(P.petya), A.claude(P.anna)],
+    steps: [
+      step("Claude Пети читает «Канал Ани»", A.read(P.petya, "UC-anna"), true),
+      step("Ты блокируешь Аню", A.block(P.anna), true),
+      step("Claude Ани читает «Канал Ани»", A.read(P.anna, "UC-anna"), false),
+      step("Claude Пети читает «Канал Ани»", A.read(P.petya, "UC-anna"), false),
+      step("Ты снова одобряешь Аню", A.approve(P.anna), true),
+      step("Claude Пети читает «Канал Ани»", A.read(P.petya, "UC-anna"), true),
+    ],
+  },
+  {
+    title: "Отклонён, потом приглашён",
+    text: "Ты отклонил заявку незнакомца. Аня об этом не знает и приглашает его к своему каналу. Смотри: решение админа сильнее приглашения, доступ появится, только когда ты сам передумаешь.",
+    prelude: [...annaReady, A.signIn(P.stranger)],
+    steps: [
+      step("Ты отклоняешь заявку незнакомца", A.block(P.stranger), true),
+      step("Аня приглашает незнакомца: только чтение", A.invite(P.anna, "UC-anna", P.stranger, "read"), true),
+      step("Незнакомец подключает Claude", A.claude(P.stranger), false),
+      step("Ты одобряешь незнакомца", A.approve(P.stranger), true),
+      step("Незнакомец подключает Claude", A.claude(P.stranger), true),
+      step("Claude незнакомца читает «Канал Ани»", A.read(P.stranger, "UC-anna"), true),
+    ],
+  },
+  {
+    title: "Запрещённое",
+    text: "Исходно: Петя приглашён к каналу Ани с правом изменений, незнакомец одобрен. Каждая попытка должна закончиться отказом, а состояние — остаться прежним. Обрати внимание на первый шаг: незнакомцу не сообщают, чей это канал.",
+    prelude: [...annaReady, A.invite(P.anna, "UC-anna", P.petya, "write"), A.signIn(P.petya), A.signIn(P.stranger), A.approve(P.stranger)],
+    steps: [
+      step("Незнакомец подключает «Канал Ани» (у него тоже есть к нему доступ в Google)", A.connect(P.stranger, "UC-anna"), false),
+      step("Петя (с правом изменений) приглашает незнакомца к «Каналу Ани»", A.invite(P.petya, "UC-anna", P.stranger, "read"), false),
+      step("Петя отключает «Канал Ани»", A.disconnect(P.petya, "UC-anna"), false),
+      step("Аня пытается заблокировать Петю", A.block(P.petya, P.anna), false),
+      step("Ты пытаешься заблокировать себя", A.block(P.me), false),
+      step("Аня приглашает саму себя", A.invite(P.anna, "UC-anna", P.anna, "write"), false),
+    ],
+  },
+  {
+    title: "Отключение и повторное подключение",
+    text: "Исходно: Петя приглашён к каналу Ани и подключил Claude. Смотри на разницу: если подключить канал заново, не отключая (так будет при выдаче новых прав Google), доступы остаются. Если отключить, они пропадают навсегда.",
+    prelude: [...annaReady, A.invite(P.anna, "UC-anna", P.petya, "read"), A.signIn(P.petya), A.claude(P.petya)],
+    steps: [
+      step("Аня подключает «Канал Ани» ещё раз", A.connect(P.anna, "UC-anna"), true),
+      step("Claude Пети читает «Канал Ани»", A.read(P.petya, "UC-anna"), true),
+      step("Аня отключает «Канал Ани»", A.disconnect(P.anna, "UC-anna"), true),
+      step("Аня подключает «Канал Ани» снова", A.connect(P.anna, "UC-anna"), true),
+      step("Claude Пети читает «Канал Ани»", A.read(P.petya, "UC-anna"), false),
+    ],
+  },
+];
+
+const fresh = () => Access.initialState({
+  adminEmail: P.me,
+  legacyChannels: LEGACY.map((id) => ({ id, title: titleOf(id) })),
+});
+
+let state = fresh();
+let scenario = 0;
+let position = 0;
+let results = [];
+let previousRows = {};
+
+const STATUS_TEXT = { pending: "ждёт одобрения", approved: "одобрено", blocked: "заблокировано" };
+const VIA_TEXT = { "admin-email": "админ по секрету ADMIN_EMAIL", admin: "одобрил админ", invite: "по приглашению" };
+
+function table(id, head, rows, emptyText) {
+  const seen = previousRows[id] ?? {};
+  const next = {};
+  const box = document.getElementById(id);
+  if (!rows.length) {
+    box.innerHTML = `<div class="empty">${esc(emptyText)}</div>`;
+    previousRows[id] = next;
+    return;
+  }
+  const body = rows.map((row) => {
+    const signature = row.cells.join("|");
+    next[row.key] = signature;
+    const changed = seen[row.key] !== signature;
+    return `<tr class="${changed ? "changed" : ""}">${row.cells.map((cell) => `<td>${cell}</td>`).join("")}</tr>`;
+  }).join("");
+  box.innerHTML = `<table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>`;
+  previousRows[id] = next;
+}
+
+function render() {
+  const view = Access.view(state);
+
+  const last = state.last;
+  document.getElementById("last-state").innerHTML = last
+    ? `<div class="last ${last.ok ? "ok" : "no"}">${last.ok ? "✓" : "✗"} ${esc(humanize(last.message))}</div>`
+    : `<div class="last none">Пока ничего не происходило</div>`;
+
+  table("people", ["Человек", "Статус", "Как одобрен", "Claude"], view.people.map((p) => ({
+    key: p.email,
+    cells: [esc(nameOf(p.email)), esc(STATUS_TEXT[p.status]), esc(VIA_TEXT[p.via] ?? "—"), p.claude ? "подключён" : "—"],
+  })), "Никто ещё не входил");
+
+  table("channels", ["Канал", "Владелец", "Доступ у других"], view.channels.map((c) => ({
+    key: c.id,
+    cells: [
+      esc(c.title),
+      c.owner ? esc(nameOf(c.owner)) : '<span class="why">старая версия, ждёт входа админа</span>',
+      c.shared.length
+        ? c.shared.map((s) => `${esc(nameOf(s.email))}: ${esc(Access.ROLE_TEXT[s.role])}${s.signedIn ? "" : ' <span class="why">(входа ещё не было)</span>'}`).join("<br>")
+        : "—",
+    ],
+  })), "Ни одного канала");
+
+  const withAccess = view.people;
+  table("claude", ["Человек", "Канал", "Права", "Сейчас"], withAccess.flatMap((p) => {
+    if (!p.channels.length) {
+      return [{ key: `${p.email}|none`, cells: [esc(nameOf(p.email)), '<span class="no-access">нет каналов</span>', "—", p.claude ? "—" : '<span class="why">Claude не подключён</span>'] }];
+    }
+    return p.channels.map((c) => ({
+      key: `${p.email}|${c.id}`,
+      cells: [
+        esc(nameOf(p.email)),
+        esc(c.title),
+        esc(Access.ROLE_TEXT[c.role]),
+        c.available
+          ? (p.claude ? "доступен" : '<span class="why">доступен, но Claude не подключён</span>')
+          : `<span class="no-access">недоступен: ${esc(humanize(c.reason))}</span>`,
+      ],
+    }));
+  }), "Никто ещё не входил");
+
+  renderScenario();
+}
+
+function renderScenario() {
+  const current = SCENARIOS[scenario];
+  document.getElementById("tabs").innerHTML = SCENARIOS
+    .map((s, i) => `<button class="${i === scenario ? "active" : ""}" data-tab="${i}">${esc(s.title)}</button>`)
+    .join("");
+  document.getElementById("scenario-text").textContent = current.text;
+  document.getElementById("steps").innerHTML = current.steps.map((s, i) => {
+    const result = results[i];
+    const resultHtml = result
+      ? `<span class="result ${result.ok ? "ok" : "no"}">${result.ok ? "✓" : "✗"} ${esc(humanize(result.message))}</span>`
+      : "";
+    return `<li><button data-step="${i}" class="${i === position ? "next" : ""}" ${i === position ? "" : "disabled"}>${esc(s.label)}</button>${resultHtml}</li>`;
+  }).join("");
+}
+
+function dispatch(action) {
+  state = Access.reduce(state, action);
+  render();
+}
+
+function startScenario(index) {
+  scenario = index;
+  position = 0;
+  results = [];
+  state = SCENARIOS[index].prelude.reduce(Access.reduce, fresh());
+  state.last = null;
+  previousRows = {};
+  render();
+  // Исходное состояние сценария не подсвечиваем: подсветка только для того, что поменял шаг.
+  previousRows = {};
+  render();
+}
+
+document.getElementById("tabs").addEventListener("click", (event) => {
+  const tab = event.target.closest("[data-tab]");
+  if (tab) startScenario(Number(tab.dataset.tab));
+});
+document.getElementById("steps").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-step]");
+  if (!button) return;
+  const index = Number(button.dataset.step);
+  if (index !== position) return;
+  dispatch(SCENARIOS[scenario].steps[index].action);
+  results[index] = state.last;
+  position += 1;
+  renderScenario();
+});
+document.getElementById("restart").addEventListener("click", () => startScenario(scenario));
+
+const fill = (id, items) => {
+  document.getElementById(id).innerHTML = items.map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join("");
+};
+fill("actor", PEOPLE.map((p) => [p.email, p.name]));
+fill("target", PEOPLE.map((p) => [p.email, p.name]));
+fill("channel", CHANNELS.map((c) => [c.id, c.title]));
+document.getElementById("target").value = P.petya;
+
+const pick = (id) => document.getElementById(id).value;
+const FREE = {
+  signIn: () => A.signIn(pick("actor")),
+  claude: () => A.claude(pick("actor")),
+  read: () => A.read(pick("actor"), pick("channel")),
+  change: () => A.change(pick("actor"), pick("channel")),
+  connect: () => A.connect(pick("actor"), pick("channel")),
+  disconnect: () => A.disconnect(pick("actor"), pick("channel")),
+  invite: () => A.invite(pick("actor"), pick("channel"), pick("target"), pick("role")),
+  revoke: () => A.revoke(pick("actor"), pick("channel"), pick("target")),
+  approve: () => A.approve(pick("target"), pick("actor")),
+  block: () => A.block(pick("target"), pick("actor")),
+};
+document.querySelectorAll("[data-act]").forEach((button) => {
+  button.addEventListener("click", () => dispatch(FREE[button.dataset.act]()));
+});
+document.getElementById("blank").addEventListener("click", () => {
+  state = fresh();
+  previousRows = {};
+  render();
+});
+
+startScenario(0);
+</script>
+</body>
+</html>
