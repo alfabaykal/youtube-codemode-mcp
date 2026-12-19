@@ -1,13 +1,14 @@
 # youtube-codemode-mcp
 
-The whole YouTube API in two MCP tools. Claude writes code against your channel's data instead of picking from a fixed menu of tools: it finds the methods it needs, then calls, pages, joins and sums them in one go.
+The whole YouTube API in three MCP tools. Claude writes code against your channel's data instead of picking from a fixed menu of tools: it finds the methods it needs, then calls, pages, joins and sums them in one go.
 
-A remote MCP server for Cloudflare Workers in the Code Mode style. You deploy it to your own Cloudflare account and connect it to your own channels: one or several. It reads channel and video details, analytics, revenue and bulk reports, and cannot change anything on a channel.
+A remote MCP server for Cloudflare Workers in the Code Mode style. You deploy it to your own Cloudflare account and connect it to your own channels: one or several. It reads channel and video details, analytics, revenue and bulk reports, and changes the channel when asked: edits videos and playlists, replies to and moderates comments.
 
-The server has two tools, like Cloudflare's own MCP server:
+The server has the two tools of Cloudflare's own MCP server, and a third for writes:
 
 - `search`: Claude writes JavaScript that finds methods in the YouTube API description;
-- `execute`: Claude writes JavaScript that calls those methods and returns the result.
+- `execute`: Claude writes JavaScript that calls the methods that read (GET) and returns the result;
+- `change`: the same, for the methods that change a channel (POST, PUT, PATCH, DELETE).
 
 The API description comes from Google's Discovery documents (YouTube Data v3, YouTube Analytics v2, YouTube Reporting v1) and is refreshed once a day. When YouTube adds a method or a parameter, `search` shows it without a new release of this server.
 
@@ -15,7 +16,7 @@ Everything runs in one Cloudflare Worker with one D1 database: the MCP endpoint 
 
 ## How access works
 
-- **Read-only.** The server asks Google for three scopes, all read-only: `youtube.readonly`, `yt-analytics.readonly`, `yt-analytics-monetary.readonly`. It sends only GET requests, and only to the three YouTube APIs. It cannot upload, edit or delete anything.
+- **Reads and writes are separate tools.** `search` and `execute` only read and are marked read-only; `change` is marked as a tool that changes data, so Claude can ask you before each call. The server asks Google for five scopes: `youtube.readonly`, `yt-analytics.readonly`, `yt-analytics-monetary.readonly`, `youtube.force-ssl` (edit videos and playlists, reply to and moderate comments) and `youtube.channel-memberships.creator` (list the channel's members). It sends requests only to the three YouTube APIs, and cannot yet upload files such as videos or thumbnails.
 - **One owner.** The server belongs to the Google account in `OWNER_EMAIL`. Only that account can sign in, connect Claude and manage channels, and only once Google has verified its address. Anyone else is turned away before an account is created for them.
 - **Each channel is connected by its owner.** YouTube gives analytics to the channel's owner only; manager permissions from YouTube Studio do not apply to the API. On `/setup` the server's owner starts a connection and the channel's owner picks their Google account at Google, or the server's owner sends them an invite link to do it in their own browser. Every channel connected there stays connected; Claude picks one per request and reads the first connected when it names none. Public details of any channel (channels, videos, playlists, comments) can be read without connecting it.
 - **Claude connects through OAuth.** Adding the connector opens this server's sign-in page. The owner signs in with Google and allows the client on a page that names it. Claude gets a token for this server's `/mcp` only and renews it with a refresh token. A client registers itself (dynamic client registration) or is known by its metadata document (Client ID Metadata Document).
@@ -26,13 +27,13 @@ To switch everything off, remove the app under [third-party access](https://myac
 
 ## Limits
 
-- One `execute` call sends at most 10 requests to YouTube.
+- One `execute` or `change` call sends at most 10 requests to YouTube.
 - One YouTube response may be up to 2 MB, and a tool result is cut after 24,000 characters. In both cases Claude is told to ask for less.
-- The YouTube Data API quota is 10,000 units a day by default; a read request costs 1 unit.
+- The YouTube Data API quota is 10,000 units a day by default. A read costs 1 unit, most writes 50, uploading or updating captions 400 to 450 ([quota costs](https://developers.google.com/youtube/data/determine_quota_cost)).
 
 ### CPU limit on the free Workers plan
 
-The server runs on the free Workers plan, which documents 10 ms of CPU time per request. Measured on a deployed prototype, `search` takes about 23 ms (up to 47 ms in 90% of calls), and `execute` with five requests about 10 ms. The requests pass because Cloudflare tolerates short overruns. That tolerance is not documented: after a burst of heavy requests the Worker gets error 1102 at 10–20 ms for a while.
+The server runs on the free Workers plan, which documents 10 ms of CPU time per request. Measured on a deployed prototype, `search` takes about 23 ms (up to 47 ms in 90% of calls), and `execute` with five requests about 10 ms. That `search` read a description of the GET methods only, about 400 KB; the description now holds every method and is about 540 KB, so `search` takes longer than measured. The requests pass because Cloudflare tolerates short overruns. That tolerance is not documented: after a burst of heavy requests the Worker gets error 1102 at 10–20 ms for a while.
 
 If error 1102 gets in the way, the Workers Paid plan removes the problem (30 seconds of CPU). On that plan the sandbox is better replaced with Dynamic Workers, which Cloudflare's own server uses. All sandbox code is in `src/sandbox.ts`; the rest of the server does not depend on QuickJS.
 
@@ -89,7 +90,7 @@ Upgrading from a version that asked for a password: delete the `OWNER_PASSWORD` 
 2. Click "Sign in with Google and connect a channel".
 3. Choose the account that owns the channel. If the channel belongs to a Brand Account, Google offers to choose it.
 4. Google warns that the app is not verified. Click Advanced and continue to the app.
-5. Tick all three permissions. Without any one of them the server does not keep the connection.
+5. Tick every permission. Without any one of them the server does not keep the connection.
 6. The page says "Done: the channel … is connected".
 
 To add another channel, repeat steps 2–6 with its owner's account. If its owner is somewhere else, click "Create an invite link" and send them the link: they open it, sign in with their Google account and connect the channel, without signing in to the server. A link connects one channel and works for 24 hours; anyone who has it can use it. Connecting a channel again renews its access and keeps it in its place. To remove a channel, click Disconnect next to it on `/setup`: the server withdraws its access at Google and deletes the stored authorization.

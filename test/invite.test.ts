@@ -102,7 +102,7 @@ describe("invite links", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
     const html = await response.text();
-    expect(html).toContain("cannot change anything on the channel");
+    expect(html).toContain("change the channel through an AI assistant");
     expect(html).toContain("Sign in with Google and connect your channel");
   });
 

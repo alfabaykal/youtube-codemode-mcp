@@ -160,6 +160,9 @@ interface ApiCall {
   url: URL;
   /** The account whose access token the call carried. */
   account: FakeAccount;
+  contentType: string | null;
+  /** The body of a call that is not a GET. */
+  body: string | undefined;
 }
 
 /** Stands in for Google: Discovery documents, the OAuth endpoints and the YouTube APIs. */
@@ -259,7 +262,8 @@ export class FakeGoogle {
         items: account.channels.map(({ id, title, customUrl }) => ({ id, snippet: { title, customUrl } })),
       });
     }
-    this.apiCalls.push({ method: request.method, url, account });
+    const body = request.method === "GET" ? undefined : await request.text();
+    this.apiCalls.push({ method: request.method, url, account, contentType: request.headers.get("content-type"), body });
     return this.api(url);
   };
 }

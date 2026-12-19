@@ -92,7 +92,7 @@ describe("/setup", () => {
     expect(google.requests).toEqual([]);
   });
 
-  it("sends the owner to Google asking for read-only access that lasts", async () => {
+  it("sends the owner to Google asking for access that lasts, to read and to change the channel", async () => {
     const { begin } = setup();
     const { target, state } = await begin();
     expect(target.origin + target.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
@@ -105,7 +105,13 @@ describe("/setup", () => {
       prompt: "consent",
       state,
     });
-    expect(GOOGLE_SCOPES.every((scope) => scope.endsWith("readonly"))).toBe(true);
+    expect(GOOGLE_SCOPES).toEqual([
+      "https://www.googleapis.com/auth/youtube.readonly",
+      "https://www.googleapis.com/auth/yt-analytics.readonly",
+      "https://www.googleapis.com/auth/yt-analytics-monetary.readonly",
+      "https://www.googleapis.com/auth/youtube.force-ssl",
+      "https://www.googleapis.com/auth/youtube.channel-memberships.creator",
+    ]);
   });
 
   it("connects the channel when its owner signs in", async () => {
@@ -223,7 +229,7 @@ describe("/setup", () => {
     const { signIn, connected } = setup();
     const response = await signIn(ownerAccount({ scope: GOOGLE_SCOPES.slice(0, 2).join(" ") }));
     expect(response.status).toBe(400);
-    expect(await response.text()).toContain("All three permissions");
+    expect(await response.text()).toContain("All 5 permissions");
     expect(await connected()).toEqual([]);
   });
 

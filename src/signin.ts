@@ -94,7 +94,7 @@ async function consentPage(request: Request, deps: SignInDeps): Promise<Response
     return page(
       "Connect to YouTube",
       `<p><strong>${escape(name)}</strong> asks for access to the YouTube channels connected to this server:
-channel and video details and analytics, revenue included. It cannot change the channels.</p>
+to read channel and video details and analytics, revenue included, and to change the channels: edit videos and playlists, reply to and moderate comments.</p>
 <p>${published} Access will be handed to <strong>${escape(redirectHost)}</strong>.</p>
 ${loopback}
 <form method="post" action="${CONSENT_PATH}">${hidden("oauth_query", query)}

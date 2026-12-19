@@ -3,13 +3,17 @@ import type { ChannelStore } from "./store";
 
 /**
  * Google on behalf of channel owners: the one-time sign-in per channel, the
- * stored authorizations, and read-only requests to the three YouTube APIs.
+ * stored authorizations, and requests to the three YouTube APIs.
  */
 
 export const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/youtube.readonly",
   "https://www.googleapis.com/auth/yt-analytics.readonly",
   "https://www.googleapis.com/auth/yt-analytics-monetary.readonly",
+  // Writes: edit videos and playlists, reply to and moderate comments.
+  "https://www.googleapis.com/auth/youtube.force-ssl",
+  // Lists the channel's members and membership levels.
+  "https://www.googleapis.com/auth/youtube.channel-memberships.creator",
 ] as const;
 
 export const API_ROOTS: Record<ApiName, string> = {
@@ -186,7 +190,7 @@ export async function connectChannel(deps: GoogleDeps, code: string): Promise<Co
 
   const granted = new Set((tokens.scope ?? "").split(" "));
   if (!tokens.refresh_token || !GOOGLE_SCOPES.every((scope) => granted.has(scope))) {
-    return refuse("All three permissions on the Google screen are needed. Sign in again and tick each one.");
+    return refuse(`All ${GOOGLE_SCOPES.length} permissions on the Google screen are needed. Sign in again and tick each one.`);
   }
   const response = await deps.fetch(CHANNELS_URL, {
     headers: { authorization: `Bearer ${tokens.access_token}` },
@@ -308,11 +312,35 @@ export type QueryValue = string | number | boolean | (string | number | boolean)
 
 export interface ApiRequest {
   api: ApiName;
+  /** The method's httpMethod in the Discovery document. GET when missing. */
+  method?: string;
   /** Relative to the API root, as `path` in the Discovery document: "youtube/v3/videos". */
   path: string;
   query?: Record<string, QueryValue>;
+  /** The request body, sent as JSON. */
+  body?: unknown;
   /** Id or @handle of a connected channel to send the request as; the first connected when missing. */
   channel?: string;
+}
+
+/** What a tool may send: `read` sends GET only; `write` also changes the channel. */
+export type Access = "read" | "write";
+
+const WRITE_METHODS = ["POST", "PUT", "PATCH", "DELETE"];
+
+function httpMethod(request: ApiRequest, access: Access): string {
+  const method = request.method === undefined ? "GET" : String(request.method).toUpperCase();
+  if (method === "GET") {
+    if (request.body !== undefined) throw new GoogleError("A GET request has no body.");
+    return method;
+  }
+  if (!WRITE_METHODS.includes(method)) {
+    throw new GoogleError(`Unknown method "${request.method}". Use GET, ${WRITE_METHODS.join(", ")}.`);
+  }
+  if (access === "read") {
+    throw new GoogleError(`execute only reads: send ${method} requests with the change tool.`);
+  }
+  return method;
 }
 
 function requestUrl(request: ApiRequest): URL {
@@ -359,32 +387,42 @@ async function readCapped(response: Response): Promise<string> {
 }
 
 /**
- * Sends a GET request to one of the YouTube APIs as the owner of the chosen
+ * Sends a request to one of the YouTube APIs as the owner of the chosen
  * connected channel and returns the body as JSON text; a body that is not JSON
- * (a CSV report, captions) comes back as a JSON string. Only GET exists here:
- * the server cannot change a channel.
+ * (a CSV report, captions) comes back as a JSON string, and an empty one as
+ * null. With `read` access only GET goes out.
  */
 export async function apiRequest(
   deps: GoogleDeps,
   connections: Connection[],
   request: ApiRequest,
+  access: Access,
 ): Promise<string> {
+  const method = httpMethod(request, access);
   const url = requestUrl(request);
   const channel = chooseChannel(deps, connections, request.channel);
+  const body = request.body === undefined ? undefined : JSON.stringify(request.body);
   const send = async (fresh: boolean) =>
     deps.fetch(url, {
-      headers: { authorization: `Bearer ${await accessToken(deps, channel, { fresh })}` },
+      method,
+      headers: {
+        authorization: `Bearer ${await accessToken(deps, channel, { fresh })}`,
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      body,
     });
   let response = await send(false);
   if (response.status === 401) {
     // The cached token was revoked before its expiry; a new one settles whether access is gone.
+    // Google rejected the request before acting on it, so sending a write again is safe.
     await response.body?.cancel();
     response = await send(true);
   }
-  const body = await readCapped(response);
+  const text = await readCapped(response);
   if (!response.ok) {
-    throw new GoogleError(`YouTube API error: HTTP ${response.status}: ${body.slice(0, 2000)}`);
+    throw new GoogleError(`YouTube API error: HTTP ${response.status}: ${text.slice(0, 2000)}`);
   }
+  if (text === "") return "null";
   const isJson = (response.headers.get("content-type") ?? "").includes("json");
-  return isJson ? body : JSON.stringify(body);
+  return isJson ? text : JSON.stringify(text);
 }

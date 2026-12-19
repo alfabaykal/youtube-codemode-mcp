@@ -89,7 +89,7 @@ function appFor(origin: string, env: Env) {
     return buildServer({
       loadSpec: () => loadSpec({ cache, fetch: outbound, now }),
       connections: () => listConnections(google),
-      request: (connections, request) => apiRequest(google, connections, request),
+      request: (connections, request, access) => apiRequest(google, connections, request, access),
     });
   });
   const mcpEndpoint = requireMcpAuth(

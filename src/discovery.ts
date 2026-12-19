@@ -1,9 +1,9 @@
 import type { CacheStore } from "./store";
 
 /**
- * Google API Discovery documents for the three YouTube APIs, cut down to
- * what this read-only server can call. The server reads method definitions
- * from here at run time, so a method Google adds needs no deploy.
+ * Google API Discovery documents for the three YouTube APIs, cut down to the
+ * methods and the schemas they use. The server reads method definitions from
+ * here at run time, so a method Google adds needs no deploy.
  */
 
 export const APIS = {
@@ -16,7 +16,8 @@ export type ApiName = keyof typeof APIS;
 
 /** How long a stored copy is used before Google is asked again. */
 export const FRESH_SECONDS = 24 * 60 * 60;
-const KEY = "discovery:v1";
+// v1 held the GET methods only.
+const KEY = "discovery:v2";
 
 export class DiscoveryError extends Error {}
 
@@ -27,12 +28,8 @@ export interface DiscoveryDeps {
   now: () => number;
 }
 
-interface Method {
-  httpMethod?: string;
-  [key: string]: unknown;
-}
 interface Resource {
-  methods?: Record<string, Method>;
+  methods?: Record<string, unknown>;
   resources?: Record<string, Resource>;
 }
 interface DiscoveryDocument extends Resource {
@@ -53,8 +50,8 @@ const KEPT_FIELDS = [
   "parameters",
 ] as const;
 
-/** Keeps the GET methods of a document and the schemas they refer to. */
-export function readOnlySlice(document: DiscoveryDocument): DiscoveryDocument {
+/** Keeps the methods of a document, the schemas they refer to and what a URL is built from. */
+export function trimDocument(document: DiscoveryDocument): DiscoveryDocument {
   const all = document.schemas ?? {};
   const schemas: Record<string, unknown> = {};
   const collect = (value: unknown): void => {
@@ -69,9 +66,7 @@ export function readOnlySlice(document: DiscoveryDocument): DiscoveryDocument {
   const slice = (resources: Record<string, Resource> = {}): Record<string, Resource> => {
     const kept: Record<string, Resource> = {};
     for (const [name, resource] of Object.entries(resources)) {
-      const methods = Object.fromEntries(
-        Object.entries(resource.methods ?? {}).filter(([, method]) => method.httpMethod === "GET"),
-      );
+      const methods = resource.methods ?? {};
       const nested = slice(resource.resources);
       const hasMethods = Object.keys(methods).length > 0;
       const hasNested = Object.keys(nested).length > 0;
@@ -93,14 +88,14 @@ async function download(deps: DiscoveryDeps): Promise<string> {
     Object.entries(APIS).map(async ([name, url]) => {
       const response = await deps.fetch(url);
       if (!response.ok) throw new DiscoveryError(`${name}: HTTP ${response.status}`);
-      return [name, readOnlySlice((await response.json()) as DiscoveryDocument)] as const;
+      return [name, trimDocument((await response.json()) as DiscoveryDocument)] as const;
     }),
   );
   return JSON.stringify(Object.fromEntries(entries));
 }
 
 /**
- * The read-only API description as JSON text: one sliced Discovery document
+ * The API description as JSON text: one trimmed Discovery document
  * per key of APIS. A copy younger than a day comes from the cache. An older
  * one is replaced from Google, and kept in use while Google cannot be reached.
  */

@@ -50,8 +50,8 @@ const warn = (message: string) => `<p class="warn"><strong>${escape(message)}</s
 const UNUSABLE = "This invite link was already used or has expired. Ask the person who sent it for a new one.";
 
 function invitePage(): Response {
-  return guestPage(`<p>The owner of this server invites you to connect your YouTube channel. Once it is connected, they can read the channel's details and analytics, revenue included, through an AI assistant. The server cannot change anything on the channel.</p>
-<p>Google warns that the app is not verified: click Advanced and continue to the app. Then tick all three permissions.</p>
+  return guestPage(`<p>The owner of this server invites you to connect your YouTube channel. Once it is connected, they can read the channel's details and analytics, revenue included, and change the channel through an AI assistant: edit videos and playlists, reply to and moderate comments.</p>
+<p>Google warns that the app is not verified: click Advanced and continue to the app. Then tick every permission.</p>
 <form method="post"><button>Sign in with Google and connect your channel</button></form>
 <p>You can withdraw the server's access at any time in your Google account's <a href="${GOOGLE_PERMISSIONS_URL}">third-party connections</a>. <a href="${PRIVACY_PATH}">Privacy policy</a></p>`);
 }

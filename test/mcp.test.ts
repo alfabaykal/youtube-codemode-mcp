@@ -15,7 +15,7 @@ async function setup() {
   const deps: ToolDeps = {
     loadSpec: () => loadSpec(discovery),
     connections: () => listConnections(googleAccess),
-    request: (connections, request) => apiRequest(googleAccess, connections, request),
+    request: (connections, request, access) => apiRequest(googleAccess, connections, request, access),
   };
   const account = ownerAccount();
   const secondAccount = ownerAccount({ channels: [SECOND_CHANNEL] });
@@ -44,15 +44,17 @@ async function setup() {
     return { isError: result.isError === true, text, json: () => JSON.parse(text) };
   };
   const execute = (code: string) => call("execute", { code });
-  return { google, clock, client, call, execute, connect, connectSecond, account, secondAccount };
+  const change = (code: string) => call("change", { code });
+  return { google, clock, client, call, execute, change, connect, connectSecond, account, secondAccount };
 }
 
 describe("search", () => {
-  it("is listed beside execute, both read-only", async () => {
+  it("is listed beside execute, both read-only, and change, which is not", async () => {
     const { client } = await setup();
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toEqual(["search", "execute"]);
-    expect(tools.map((tool) => tool.annotations?.readOnlyHint)).toEqual([true, true]);
+    expect(tools.map((tool) => tool.name)).toEqual(["search", "execute", "change"]);
+    expect(tools.map((tool) => tool.annotations?.readOnlyHint)).toEqual([true, true, false]);
+    expect(tools[2]!.annotations?.destructiveHint).toBe(true);
   });
 
   it("runs the code over the API description", async () => {
@@ -68,7 +70,7 @@ describe("search", () => {
     ]);
   });
 
-  it("shows no method that changes the channel", async () => {
+  it("shows the methods that change a channel too, told apart by httpMethod", async () => {
     const { call } = await setup();
     const result = await call("search", {
       code: `() => {
@@ -81,7 +83,7 @@ describe("search", () => {
         return [...verbs];
       }`,
     });
-    expect(result.json()).toEqual(["GET"]);
+    expect(result.json()).toEqual(["GET", "POST"]);
   });
 
   it("returns an exception in the code as a tool error", async () => {
@@ -109,7 +111,75 @@ describe("search", () => {
   });
 });
 
+describe("change", () => {
+  it("sends a write as the channel owner, with a JSON body, and returns Google's answer", async () => {
+    const { google, change, connect } = await setup();
+    await connect();
+    google.api = () => Response.json({ id: "comment-1" });
+    const result = await change(`async () => youtube.request({
+      api: "youtube", method: "post", path: "youtube/v3/comments", query: { part: "snippet" },
+      body: { snippet: { parentId: "parent-1", textOriginal: "Thank you!" } },
+    })`);
+    expect(result.isError).toBe(false);
+    expect(result.json()).toEqual({ id: "comment-1" });
+    expect(google.apiCalls).toHaveLength(1);
+    const call = google.apiCalls[0]!;
+    expect(call.method).toBe("POST");
+    expect(call.url.href).toBe("https://youtube.googleapis.com/youtube/v3/comments?part=snippet");
+    expect(call.contentType).toBe("application/json");
+    expect(JSON.parse(call.body!)).toEqual({ snippet: { parentId: "parent-1", textOriginal: "Thank you!" } });
+  });
+
+  it("reads and writes in one call", async () => {
+    const { google, change, connect } = await setup();
+    await connect();
+    google.api = (url) => Response.json({ items: [{ id: url.searchParams.get("id"), snippet: { title: "Old" } }] });
+    const result = await change(`async () => {
+      const [video] = (await youtube.request({ api: "youtube", path: "youtube/v3/videos", query: { part: "snippet", id: "v1" } })).items;
+      video.snippet.title = "New";
+      await youtube.request({ api: "youtube", method: "PUT", path: "youtube/v3/videos", query: { part: "snippet" }, body: video });
+      return "done";
+    }`);
+    expect(result.json()).toBe("done");
+    expect(google.apiCalls.map((call) => call.method)).toEqual(["GET", "PUT"]);
+    expect(JSON.parse(google.apiCalls[1]!.body!)).toEqual({ id: "v1", snippet: { title: "New" } });
+  });
+
+  it("gives null for an answer with no body", async () => {
+    const { google, change, connect } = await setup();
+    await connect();
+    google.api = () => new Response(null, { status: 204 });
+    const result = await change(`async () => youtube.request({ api: "youtube", method: "DELETE", path: "youtube/v3/comments", query: { id: "c1" } })`);
+    expect(result.isError).toBe(false);
+    expect(result.json()).toBeNull();
+    expect(google.apiCalls[0]!.method).toBe("DELETE");
+  });
+
+  it("refuses a method that is not an HTTP method of the API, and a GET with a body", async () => {
+    const { google, change, connect } = await setup();
+    await connect();
+    const unknown = await change(`async () => youtube.request({ api: "youtube", method: "CONNECT", path: "youtube/v3/videos" })`);
+    expect(unknown.isError).toBe(true);
+    expect(unknown.text).toContain('Unknown method "CONNECT"');
+    const getWithBody = await change(`async () => youtube.request({ api: "youtube", path: "youtube/v3/videos", body: {} })`);
+    expect(getWithBody.isError).toBe(true);
+    expect(getWithBody.text).toContain("A GET request has no body");
+    expect(google.apiCalls).toEqual([]);
+  });
+});
+
 describe("execute", () => {
+  it("sends no write, and points to change", async () => {
+    const { google, execute, connect } = await setup();
+    await connect();
+    for (const method of ["POST", "PUT", "PATCH", "DELETE", "delete"]) {
+      const result = await execute(`async () => youtube.request({ api: "youtube", method: "${method}", path: "youtube/v3/videos", body: {} })`);
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain("execute only reads");
+    }
+    expect(google.apiCalls).toEqual([]);
+  });
+
   it("sends the request to Google as the channel owner and returns the answer", async () => {
     const { google, execute, connect } = await setup();
     await connect();

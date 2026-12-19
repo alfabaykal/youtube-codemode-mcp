@@ -40,7 +40,7 @@ async function setupPage(deps: SetupDeps, notice = "", status = 200): Promise<Re
   return page(
     TITLE,
     `${notice}
-<p>The channel's owner has to sign in: YouTube gives analytics to the owner only. The server gets read access to channel and video details and analytics, revenue included. It cannot change the channel.</p>
+<p>The channel's owner has to sign in: YouTube gives analytics to the owner only. The server gets access to read channel and video details and analytics, revenue included, and to change the channel when the AI assistant is asked to: edit videos and playlists, reply to and moderate comments.</p>
 <form method="post" id="setup"><p><button name="connect" value="1">Sign in with Google and connect a channel</button></p>
 <p>Or send the channel's owner a link to connect it from their own browser: <button name="invite" value="1">Create an invite link</button></p></form>
 ${state}`,

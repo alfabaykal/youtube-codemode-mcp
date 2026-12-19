@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DiscoveryError, FRESH_SECONDS, loadSpec, readOnlySlice } from "../src/discovery";
+import { DiscoveryError, FRESH_SECONDS, loadSpec, trimDocument } from "../src/discovery";
 import { discoveryDocument, FakeGoogle, ManualClock, memoryCache } from "./fakes";
 
 function setup() {
@@ -13,12 +13,18 @@ function setup() {
   return { google, clock, deps, methodsOf };
 }
 
-describe("readOnlySlice", () => {
-  const slice = readOnlySlice(discoveryDocument("youtube"));
+describe("trimDocument", () => {
+  const slice = trimDocument(discoveryDocument("youtube"));
 
-  it("keeps GET methods, nested ones too, and drops the rest", () => {
+  it("keeps every method, nested ones too, the ones that change a channel among them", () => {
     expect(slice.resources).toEqual({
-      videos: { methods: { list: expect.objectContaining({ id: "youtube.videos.list" }) } },
+      videos: {
+        methods: {
+          list: expect.objectContaining({ id: "youtube.videos.list", httpMethod: "GET" }),
+          insert: expect.objectContaining({ id: "youtube.videos.insert", httpMethod: "POST" }),
+        },
+      },
+      thumbnails: { methods: { set: expect.objectContaining({ id: "youtube.thumbnails.set", httpMethod: "POST" }) } },
       jobs: {
         resources: {
           reports: { methods: { get: expect.objectContaining({ id: "youtube.jobs.reports.get" }) } },
@@ -27,8 +33,12 @@ describe("readOnlySlice", () => {
     });
   });
 
-  it("keeps the schemas the kept methods reach and no others", () => {
-    expect(Object.keys(slice.schemas!).sort()).toEqual(["Video", "VideoStatistics"]);
+  it("keeps the schemas of requests and responses and no others", () => {
+    expect(Object.keys(slice.schemas!).sort()).toEqual(["Video", "VideoStatistics", "VideoUpload"]);
+  });
+
+  it("drops the parts of a document no caller needs", () => {
+    expect(slice).not.toHaveProperty("auth");
   });
 
   it("keeps what a caller needs to build a URL", () => {
@@ -41,11 +51,12 @@ describe("readOnlySlice", () => {
 });
 
 describe("loadSpec", () => {
-  it("returns the three APIs sliced to read-only", async () => {
+  it("returns the three APIs, trimmed", async () => {
     const { deps } = setup();
     const spec = JSON.parse(await loadSpec(deps));
     expect(Object.keys(spec)).toEqual(["youtube", "youtubeAnalytics", "youtubeReporting"]);
-    expect(Object.keys(spec.youtubeAnalytics.resources.videos.methods)).toEqual(["list"]);
+    expect(Object.keys(spec.youtubeAnalytics.resources.videos.methods)).toEqual(["list", "insert"]);
+    expect(spec.youtubeAnalytics).not.toHaveProperty("auth");
   });
 
   it("asks Google once while the copy is fresh", async () => {
@@ -58,10 +69,10 @@ describe("loadSpec", () => {
 
   it("picks up a method Google added once the copy is a day old", async () => {
     const { google, clock, methodsOf } = setup();
-    expect(await methodsOf()).toEqual(["list"]);
+    expect(await methodsOf()).toEqual(["list", "insert"]);
     google.extraGetMethod = "listTrending";
     clock.advance(FRESH_SECONDS);
-    expect(await methodsOf()).toEqual(["list", "listTrending"]);
+    expect(await methodsOf()).toEqual(["list", "insert", "listTrending"]);
   });
 
   it("keeps using the old copy while Google is down, and recovers after", async () => {
@@ -70,9 +81,9 @@ describe("loadSpec", () => {
     google.extraGetMethod = "listTrending";
     google.down = true;
     clock.advance(FRESH_SECONDS);
-    expect(await methodsOf()).toEqual(["list"]);
+    expect(await methodsOf()).toEqual(["list", "insert"]);
     google.down = false;
-    expect(await methodsOf()).toEqual(["list", "listTrending"]);
+    expect(await methodsOf()).toEqual(["list", "insert", "listTrending"]);
   });
 
   it("fails when Google is down and there is no copy", async () => {
