@@ -2,7 +2,7 @@
 
 The whole YouTube API in two MCP tools. Claude writes code against your channel's data instead of picking from a fixed menu of tools: it finds the methods it needs, then calls, pages, joins and sums them in one go.
 
-A remote MCP server for Cloudflare Workers in the Code Mode style. You deploy it to your own Cloudflare account and connect it to your own channel. It reads channel and video details, analytics, revenue and bulk reports, and cannot change anything on the channel.
+A remote MCP server for Cloudflare Workers in the Code Mode style. You deploy it to your own Cloudflare account and connect it to your own channels: one or several. It reads channel and video details, analytics, revenue and bulk reports, and cannot change anything on a channel.
 
 The server has two tools, like Cloudflare's own MCP server:
 
@@ -11,12 +11,12 @@ The server has two tools, like Cloudflare's own MCP server:
 
 The API description comes from Google's Discovery documents (YouTube Data v3, YouTube Analytics v2, YouTube Reporting v1) and is refreshed once a day. When YouTube adds a method or a parameter, `search` shows it without a new release of this server.
 
-Everything runs in one Cloudflare Worker: the MCP endpoint at `/mcp`, the OAuth server Claude gets its token from, and the `/setup` page where the channel owner signs in.
+Everything runs in one Cloudflare Worker: the MCP endpoint at `/mcp`, the OAuth server Claude gets its token from, and the `/setup` page where each channel's owner signs in.
 
 ## How access works
 
 - **Read-only.** The server asks Google for three scopes, all read-only: `youtube.readonly`, `yt-analytics.readonly`, `yt-analytics-monetary.readonly`. It sends only GET requests, and only to the three YouTube APIs. It cannot upload, edit or delete anything.
-- **The channel owner signs in.** YouTube gives analytics to the channel's owner only; manager permissions from YouTube Studio do not apply to the API. The owner signs in with Google once, on `/setup`.
+- **The channel owner signs in.** YouTube gives analytics to the channel's owner only; manager permissions from YouTube Studio do not apply to the API. Each channel's owner signs in with Google once, on `/setup`. Every channel signed in there stays connected; Claude picks one per request and reads the first connected when it names none. Public details of any channel (channels, videos, playlists, comments) can be read without connecting it.
 - **Claude connects with a password.** Connecting the connector opens a page that asks for `OWNER_PASSWORD`. The same password protects `/setup`.
 - **Claude's code runs in a sandbox.** It is a QuickJS interpreter with no network access. The Google token never enters the sandbox: the Worker sends the request itself.
 - **The Google token is stored encrypted** in KV, with a key derived from `GOOGLE_CLIENT_SECRET`.
@@ -79,15 +79,17 @@ Keep the password in a password manager: `/setup` and the Claude connector both 
 
 If you deployed with the button, set the same three secrets in the Cloudflare dashboard: your Worker > Settings > Variables and Secrets.
 
-Optional: `npx wrangler secret put CHANNEL_HANDLE` with a value like `@mychannel` makes the server accept only that channel's owner. Without it, the server connects the channel of whoever signs in on `/setup` with the owner password.
+Optional: `npx wrangler secret put CHANNEL_HANDLE` with a value like `@mychannel`, or several handles separated by commas (`@one, @two`), makes the server accept only those channels' owners. Without it, the server connects the channel of whoever signs in on `/setup` with the owner password.
 
-### 4. Sign in as the channel owner
+### 4. Sign in as each channel's owner
 
 1. Open `<worker>/setup`, enter the owner password and click "Sign in with Google".
 2. Choose the account that owns the channel. If the channel belongs to a Brand Account, Google offers to choose it.
 3. Google warns that the app is not verified. Click Advanced and continue to the app.
 4. Tick all three permissions. Without any one of them the server does not keep the sign-in.
 5. The page says "Done: the channel … is connected".
+
+To add another channel, its owner repeats these steps. Signing in again with a connected channel renews its access and keeps it in its place.
 
 You sign in again only if you removed the app's access or the server was not used for six months. In those cases `execute` says that a new sign-in is needed.
 

@@ -1,8 +1,16 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { GOOGLE_SCOPES, getConnection } from "../src/google";
+import { GOOGLE_SCOPES, listConnections } from "../src/google";
 import { handleSetup, type SetupDeps } from "../src/setup";
-import { FakeGoogle, googleDeps, isolatedKv, ManualClock, ownerAccount, type FakeAccount } from "./fakes";
+import {
+  FakeGoogle,
+  googleDeps,
+  isolatedKv,
+  ManualClock,
+  ownerAccount,
+  SECOND_CHANNEL,
+  type FakeAccount,
+} from "./fakes";
 
 const ORIGIN = "https://example.com";
 const PASSWORD = "test-owner-password-0123456789";
@@ -35,7 +43,8 @@ function setup(overrides: Partial<SetupDeps> = {}) {
     const { cookie, state } = await begin();
     return get(`/setup/callback?state=${state}&code=${google.signIn(account)}`, cookie);
   };
-  return { google, deps, get, submit, begin, signIn };
+  const connected = () => listConnections(deps.google);
+  return { google, clock, deps, get, submit, begin, signIn, connected };
 }
 
 describe("/setup", () => {
@@ -71,65 +80,98 @@ describe("/setup", () => {
   });
 
   it("connects the channel when its owner signs in", async () => {
-    const { deps, get, signIn } = setup();
+    const { get, signIn, connected } = setup();
     const response = await signIn(ownerAccount());
     expect(response.status).toBe(200);
     expect(await response.text()).toContain("the channel Example Channel is connected");
-    expect(await getConnection(deps.google)).toEqual({
-      channelId: "UC-owner",
-      channelTitle: "Example Channel",
-      connectedAt: 1_800_000_000,
-    });
-    expect(await (await get("/setup")).text()).toContain("connected since 2027-01-15");
+    expect(await connected()).toEqual([
+      {
+        channelId: "UC-owner",
+        channelTitle: "Example Channel",
+        handle: "@examplechannel",
+        connectedAt: 1_800_000_000,
+      },
+    ]);
+    expect(await (await get("/setup")).text()).toContain("@examplechannel, since 2027-01-15");
   });
 
   it("does not store the refresh token readably", async () => {
     const { deps, signIn } = setup();
     const account = ownerAccount();
     await signIn(account);
-    const stored = new TextDecoder().decode(
-      (await deps.google.kv.get("google:connection", "arrayBuffer"))!,
-    );
-    expect(stored).not.toContain(account.refreshToken);
+    const { value, metadata } = await deps.google.kv.getWithMetadata("google:channel:UC-owner", "arrayBuffer");
+    expect(new TextDecoder().decode(value!)).not.toContain(account.refreshToken);
+    expect(JSON.stringify(metadata)).not.toContain(account.refreshToken);
   });
 
-  it("connects whichever channel signs in when no handle is configured", async () => {
-    const { deps, signIn } = setup();
-    const other = ownerAccount({ channels: [{ id: "UC-other", title: "Other", customUrl: "@other" }] });
-    expect((await signIn(other)).status).toBe(200);
-    expect(await getConnection(deps.google)).toMatchObject({ channelId: "UC-other" });
+  it("connects another channel beside the first, which stays first", async () => {
+    const { clock, get, signIn, connected } = setup();
+    await signIn(ownerAccount());
+    clock.advance(60);
+    const response = await signIn(ownerAccount({ channels: [SECOND_CHANNEL] }));
+    expect(await response.text()).toContain("the channel Second Channel is connected");
+    expect((await connected()).map((c) => c.channelId)).toEqual(["UC-owner", "UC-second"]);
+    const html = await (await get("/setup")).text();
+    expect(html).toContain("Example Channel");
+    expect(html).toContain("Second Channel");
+  });
+
+  it("renews a channel signed in again without listing it twice or moving it", async () => {
+    const { clock, signIn, connected } = setup();
+    await signIn(ownerAccount());
+    clock.advance(60);
+    await signIn(ownerAccount({ channels: [SECOND_CHANNEL] }));
+    clock.advance(60);
+    await signIn(ownerAccount());
+    expect((await connected()).map((c) => [c.channelId, c.connectedAt])).toEqual([
+      ["UC-owner", 1_800_000_000],
+      ["UC-second", 1_800_000_060],
+    ]);
+  });
+
+  it("keeps the channel a single-channel version stored", async () => {
+    const { deps, signIn, connected } = setup();
+    await signIn(ownerAccount());
+    // How the earlier version stored its one channel: under google:connection.
+    const kv = deps.google.kv;
+    await kv.put("google:connection", (await kv.get("google:channel:UC-owner", "arrayBuffer"))!);
+    await kv.delete("google:channel:UC-owner");
+    expect((await connected()).map((c) => c.channelId)).toEqual(["UC-owner"]);
+    expect(await kv.get("google:connection")).toBeNull();
+    expect(await kv.get("google:channel:UC-owner")).not.toBeNull();
   });
 
   it("refuses an account without a channel", async () => {
-    const { deps, signIn } = setup();
+    const { signIn, connected } = setup();
     const response = await signIn(ownerAccount({ channels: [] }));
     expect(response.status).toBe(400);
     expect(await response.text()).toContain("has no YouTube channel");
-    expect(await getConnection(deps.google)).toBeNull();
+    expect(await connected()).toEqual([]);
   });
 
-  it("with a handle configured, refuses another channel's owner and keeps the connected one", async () => {
-    const { google, deps, get, signIn } = setup({ channelHandle: "@ExampleChannel" });
-    expect(await (await get("/setup")).text()).toContain("only the owner of @ExampleChannel");
+  it("with handles configured, accepts their owners and refuses any other", async () => {
+    const { google, get, signIn, connected } = setup({ channelHandles: ["@ExampleChannel", "@secondchannel"] });
+    expect(await (await get("/setup")).text()).toContain("only the owners of @ExampleChannel, @secondchannel");
     await signIn(ownerAccount());
+    await signIn(ownerAccount({ channels: [SECOND_CHANNEL] }));
     const stranger = ownerAccount({ channels: [{ id: "UC-other", title: "Other", customUrl: "@other" }] });
     const response = await signIn(stranger);
     expect(response.status).toBe(400);
-    expect(await response.text()).toContain("does not own the channel @ExampleChannel");
-    expect(await getConnection(deps.google)).toMatchObject({ channelId: "UC-owner" });
+    expect(await response.text()).toContain("does not own any of the channels @ExampleChannel, @secondchannel");
+    expect((await connected()).map((c) => c.channelId)).toEqual(["UC-owner", "UC-second"]);
     expect(google.revoked).toHaveLength(1);
   });
 
   it("refuses a sign-in where a permission was left unchecked", async () => {
-    const { deps, signIn } = setup();
+    const { signIn, connected } = setup();
     const response = await signIn(ownerAccount({ scope: GOOGLE_SCOPES.slice(0, 2).join(" ") }));
     expect(response.status).toBe(400);
     expect(await response.text()).toContain("All three permissions");
-    expect(await getConnection(deps.google)).toBeNull();
+    expect(await connected()).toEqual([]);
   });
 
   it("rejects an answer that this browser did not ask for", async () => {
-    const { google, deps, get, begin } = setup();
+    const { google, get, begin, connected } = setup();
     const { state } = await begin();
     const code = google.signIn(ownerAccount());
     const withoutCookie = await get(`/setup/callback?state=${state}&code=${code}`);
@@ -139,7 +181,7 @@ describe("/setup", () => {
     );
     expect([withoutCookie.status, madeUpState.status]).toEqual([400, 400]);
     expect(google.tokenRequests).toEqual([]);
-    expect(await getConnection(deps.google)).toBeNull();
+    expect(await connected()).toEqual([]);
   });
 
   it("accepts an answer once", async () => {
@@ -151,12 +193,12 @@ describe("/setup", () => {
   });
 
   it("changes nothing when the owner cancels at Google", async () => {
-    const { deps, get, begin } = setup();
+    const { get, begin, connected } = setup();
     const { cookie, state } = await begin();
     const response = await get(`/setup/callback?state=${state}&error=access_denied`, cookie);
     expect(response.status).toBe(400);
     expect(await response.text()).toContain("the sign-in was cancelled");
-    expect(await getConnection(deps.google)).toBeNull();
+    expect(await connected()).toEqual([]);
   });
 
   it("names the secrets that are missing", async () => {

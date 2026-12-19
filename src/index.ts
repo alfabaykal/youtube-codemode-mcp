@@ -3,7 +3,7 @@ import { createMcpHandler } from "agents/mcp/server";
 import { handleAuthorize, SCOPE } from "./auth";
 import { loadSpec } from "./discovery";
 import type { AppEnv } from "./env";
-import { apiRequest, type GoogleDeps } from "./google";
+import { apiRequest, listConnections, type GoogleDeps } from "./google";
 import { buildServer } from "./mcp";
 import { handlePage } from "./pages";
 import { handleSetup, SETUP_PATH } from "./setup";
@@ -36,7 +36,8 @@ function appFor(origin: string) {
       () =>
         buildServer({
           loadSpec: () => loadSpec({ kv: env.DATA_KV, fetch: outbound, now }),
-          request: (request) => apiRequest(googleDeps(env, origin), request),
+          connections: () => listConnections(googleDeps(env, origin)),
+          request: (connections, request) => apiRequest(googleDeps(env, origin), connections, request),
         }),
       { route: "/mcp" },
     );
@@ -60,7 +61,7 @@ function appFor(origin: string) {
           return handleSetup(request, {
             google: googleDeps(env, origin),
             ownerPassword: env.OWNER_PASSWORD,
-            channelHandle: env.CHANNEL_HANDLE || undefined,
+            channelHandles: (env.CHANNEL_HANDLE ?? "").split(/[\s,]+/).filter(Boolean),
           });
         }
         return new Response("Not found", { status: 404 });

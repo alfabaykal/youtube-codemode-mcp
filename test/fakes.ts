@@ -5,11 +5,15 @@ import { GOOGLE_SCOPES, type GoogleDeps } from "../src/google";
 export function isolatedKv(kv: KVNamespace): KVNamespace {
   const prefix = `${crypto.randomUUID()}:`;
   return {
-    getWithMetadata: (key: string) => kv.getWithMetadata(prefix + key),
+    getWithMetadata: (key: string, type?: "text") => kv.getWithMetadata(prefix + key, type as "text"),
     get: (key: string, type?: "text") => kv.get(prefix + key, type as "text"),
     put: (key: string, value: string | ArrayBuffer, options?: KVNamespacePutOptions) =>
       kv.put(prefix + key, value, options),
     delete: (key: string) => kv.delete(prefix + key),
+    list: async (options: KVNamespaceListOptions = {}) => {
+      const page = await kv.list({ ...options, prefix: prefix + (options.prefix ?? "") });
+      return { ...page, keys: page.keys.map((key) => ({ ...key, name: key.name.slice(prefix.length) })) };
+    },
   } as unknown as KVNamespace;
 }
 
@@ -90,6 +94,7 @@ export interface FakeAccount {
 }
 
 export const OWNER_CHANNEL = { id: "UC-owner", title: "Example Channel", customUrl: "@examplechannel" };
+export const SECOND_CHANNEL = { id: "UC-second", title: "Second Channel", customUrl: "@secondchannel" };
 
 export function ownerAccount(overrides: Partial<FakeAccount> = {}): FakeAccount {
   return {
@@ -103,6 +108,8 @@ export function ownerAccount(overrides: Partial<FakeAccount> = {}): FakeAccount 
 interface ApiCall {
   method: string;
   url: URL;
+  /** The account whose access token the call carried. */
+  account: FakeAccount;
 }
 
 /** Stands in for Google: Discovery documents, the OAuth endpoints and the YouTube APIs. */
@@ -200,7 +207,7 @@ export class FakeGoogle {
         items: account.channels.map(({ id, title, customUrl }) => ({ id, snippet: { title, customUrl } })),
       });
     }
-    this.apiCalls.push({ method: request.method, url });
+    this.apiCalls.push({ method: request.method, url, account });
     return this.api(url);
   };
 }

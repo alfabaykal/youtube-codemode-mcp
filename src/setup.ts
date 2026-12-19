@@ -2,15 +2,16 @@ import { escape, MIN_PASSWORD_LENGTH, page, secretEquals } from "./auth";
 import {
   authorizationUrl,
   connectChannel,
-  getConnection,
   GoogleError,
+  listConnections,
+  type Connection,
   type GoogleDeps,
 } from "./google";
 
 /**
- * The page where the channel owner signs in with Google, once. It is behind
- * the owner password. With a channel handle configured, it keeps the
- * authorization only of the account that owns that channel.
+ * The page where each channel's owner signs in with Google, once per
+ * channel. It is behind the owner password. With channel handles configured,
+ * it keeps the authorization only of accounts that own one of them.
  */
 
 export const SETUP_PATH = "/setup";
@@ -23,17 +24,36 @@ const stateKey = (state: string) => `setup-state:${state}`;
 export interface SetupDeps {
   google: GoogleDeps;
   ownerPassword: string;
-  /** When set, e.g. "@mychannel", only this channel's owner can connect. */
-  channelHandle?: string;
+  /** When not empty, e.g. ["@mychannel"], only these channels' owners can connect. */
+  channelHandles?: string[];
 }
 
-async function setupPage(deps: SetupDeps, notice = "", status = 200): Promise<Response> {
-  const connection = await getConnection(deps.google);
-  const state = connection
-    ? `<p>The channel <strong>${escape(connection.channelTitle)}</strong> has been connected since ${new Date(connection.connectedAt * 1000).toISOString().slice(0, 10)}. Sign in again only if access stopped working or to connect another channel.</p>`
+const day = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
+
+async function setupPage(
+  deps: SetupDeps,
+  notice = "",
+  status = 200,
+  justConnected?: Connection,
+): Promise<Response> {
+  const connections = await listConnections(deps.google);
+  // A channel stored moments ago can be missing from the list for up to a minute.
+  if (justConnected && !connections.some((c) => c.channelId === justConnected.channelId)) {
+    connections.push(justConnected);
+  }
+  const state = connections.length
+    ? `<p>Connected channels:</p>
+<ul>${connections
+        .map(
+          (c) =>
+            `<li><strong>${escape(c.channelTitle)}</strong>${c.handle ? ` ${escape(c.handle)}` : ""}, since ${day(c.connectedAt)}</li>`,
+        )
+        .join("")}</ul>
+<p>Sign in again to connect another channel, or to renew a channel whose access stopped working.</p>`
     : "<p>No channel is connected yet.</p>";
-  const only = deps.channelHandle
-    ? `<p>This server accepts only the owner of ${escape(deps.channelHandle)}.</p>`
+  const handles = deps.channelHandles ?? [];
+  const only = handles.length
+    ? `<p>This server accepts only the owner${handles.length === 1 ? " of" : "s of"} ${escape(handles.join(", "))}.</p>`
     : "";
   return page(
     "Connect a YouTube channel",
@@ -91,8 +111,13 @@ async function finish(request: Request, deps: SetupDeps): Promise<Response> {
     return setupPage(deps, warn("Google gave no access: the sign-in was cancelled. Nothing changed."), 400);
   }
   try {
-    const connection = await connectChannel(deps.google, code, deps.channelHandle);
-    return setupPage(deps, `<p><strong>Done: the channel ${escape(connection.channelTitle)} is connected.</strong></p>`);
+    const connection = await connectChannel(deps.google, code, deps.channelHandles);
+    return setupPage(
+      deps,
+      `<p><strong>Done: the channel ${escape(connection.channelTitle)} is connected.</strong></p>`,
+      200,
+      connection,
+    );
   } catch (error) {
     if (error instanceof GoogleError) return setupPage(deps, warn(error.message), 400);
     throw error;

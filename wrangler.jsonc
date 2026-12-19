@@ -11,12 +11,12 @@
   "kv_namespaces": [
     // Tokens and clients of the OAuth server that Claude connects to.
     { "binding": "OAUTH_KV" },
-    // Cached Discovery documents and the channel owner's sealed Google tokens.
+    // Cached Discovery documents and the channel owners' sealed Google tokens.
     { "binding": "DATA_KV" }
   ]
   // Secrets (wrangler secret put), see .dev.vars.example:
   //   OWNER_PASSWORD        password for connecting from Claude and for /setup, 24+ characters
   //   GOOGLE_CLIENT_ID      OAuth client of your Google Cloud project
   //   GOOGLE_CLIENT_SECRET  its secret
-  //   CHANNEL_HANDLE        optional, e.g. @mychannel: accept only this channel's owner
+  //   CHANNEL_HANDLE        optional, e.g. @mychannel or "@one, @two": accept only these channels' owners
 }

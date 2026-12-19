@@ -7,7 +7,7 @@ export interface AppEnv {
   OWNER_PASSWORD: string;
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
-  /** Optional. When set, e.g. "@mychannel", only this channel's owner can connect. */
+  /** Optional. When set, e.g. "@mychannel" or "@one, @two", only these channels' owners can connect. */
   CHANNEL_HANDLE?: string;
 }
 

@@ -1,14 +1,16 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { DiscoveryError } from "./discovery";
-import { GoogleError, type ApiRequest } from "./google";
+import { GoogleError, type ApiRequest, type Connection } from "./google";
 import { runInSandbox, SandboxError } from "./sandbox";
 
 export interface ToolDeps {
   /** The read-only API description as JSON text, see loadSpec. */
   loadSpec: () => Promise<string>;
-  /** A GET request to a YouTube API as the channel owner, see apiRequest. */
-  request: (request: ApiRequest) => Promise<string>;
+  /** The connected channels, the first connected first, see listConnections. */
+  connections: () => Promise<Connection[]>;
+  /** A GET request to a YouTube API as the owner of one of `connections`, see apiRequest. */
+  request: (connections: Connection[], request: ApiRequest) => Promise<string>;
 }
 
 /** Requests one execute call may send. Each costs CPU time, which the free Workers plan keeps short. */
@@ -94,11 +96,14 @@ Examples:
 // A response schema
 () => spec.youtube.schemas.VideoStatistics`;
 
-const EXECUTE_DESCRIPTION = `Runs JavaScript that reads the YouTube channel's data: channel and video details, analytics reports, revenue, bulk reports. Read-only: every request is a GET, nothing on the channel can change. Find methods and their parameters with the 'search' tool first.
+const EXECUTE_DESCRIPTION = `Runs JavaScript that reads the data of the connected YouTube channels: channel and video details, analytics reports, revenue, bulk reports. Read-only: every request is a GET, nothing on a channel can change. Find methods and their parameters with the 'search' tool first.
 
 The code is an async JavaScript function; its return value is the result. Do the filtering, paging and summing in the code and return only what you need: a long result is cut.
 
 Available in the code:
+
+// The connected channels, the first connected first.
+declare const channels: { id: string; title: string; handle?: string }[];
 
 declare const youtube: {
   // Resolves to the response body: parsed JSON, or a string for non-JSON bodies (CSV reports, captions).
@@ -107,10 +112,11 @@ declare const youtube: {
     api: "youtube" | "youtubeAnalytics" | "youtubeReporting";
     path: string;   // the method's path from the description, with {name} parts filled in: "youtube/v3/videos", "v2/reports"
     query?: Record<string, string | number | boolean | Array<string | number>>;
+    channel?: string; // id or handle from channels: the request is sent as that channel's owner. Default: channels[0]
   }): Promise<any>;
 };
 
-At most ${MAX_REQUESTS_PER_CALL} requests per call. There is no other network access, and no way to send POST, PUT or DELETE. The request is authorized as the channel owner: "mine: true" and "ids: 'channel==MINE'" refer to the connected channel.
+At most ${MAX_REQUESTS_PER_CALL} requests per call. There is no other network access, and no way to send POST, PUT or DELETE. "mine: true" and "ids: 'channel==MINE'" refer to the request's channel. Analytics and revenue exist only for connected channels; public details (channels, videos, playlists, comments) of any channel can be read through any of them.
 
 Examples:
 
@@ -121,6 +127,13 @@ async () => (await youtube.request({ api: "youtube", path: "youtube/v3/channels"
 async () => youtube.request({ api: "youtubeAnalytics", path: "v2/reports", query: {
   ids: "channel==MINE", startDate: "2026-11-01", endDate: "2026-11-30",
   metrics: "views,estimatedMinutesWatched,averageViewDuration", dimensions: "day", sort: "day" } })
+
+// Views of every connected channel last month, one request per channel
+async () => Promise.all(channels.map(async (channel) => ({
+  channel: channel.title,
+  report: (await youtube.request({ channel: channel.id, api: "youtubeAnalytics", path: "v2/reports", query: {
+    ids: "channel==MINE", startDate: "2026-11-01", endDate: "2026-11-30", metrics: "views" } })).rows,
+})))
 
 // Titles of the latest uploads, two requests in one call
 async () => {
@@ -150,7 +163,7 @@ export function buildServer(deps: ToolDeps): McpServer {
   server.registerTool(
     "execute",
     {
-      title: "Read YouTube channel data",
+      title: "Read YouTube channels' data",
       description: EXECUTE_DESCRIPTION,
       inputSchema: z.object({
         code: z.string().min(1).describe("Async JavaScript function that calls youtube.request() and returns the result"),
@@ -160,8 +173,15 @@ export function buildServer(deps: ToolDeps): McpServer {
     ({ code }) =>
       answer(async () => {
         let sent = 0;
+        const connections = await deps.connections();
+        const channels = connections.map(({ channelId, channelTitle, handle }) => ({
+          id: channelId,
+          title: channelTitle,
+          ...(handle ? { handle } : {}),
+        }));
         // A failure the code did not catch surfaces as a SandboxError with the same message.
         return runInSandbox(code, {
+          globals: { channels: JSON.stringify(channels) },
           functions: {
             "youtube.request": async (options) => {
               if (++sent > MAX_REQUESTS_PER_CALL) {
@@ -169,7 +189,7 @@ export function buildServer(deps: ToolDeps): McpServer {
                   `This call already sent ${MAX_REQUESTS_PER_CALL} requests, the limit for one call. Return what you have and continue in another call.`,
                 );
               }
-              return deps.request((options ?? {}) as ApiRequest);
+              return deps.request(connections, (options ?? {}) as ApiRequest);
             },
           },
         });

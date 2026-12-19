@@ -4,9 +4,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { loadSpec } from "../src/discovery";
 import { buildServer, MAX_RESULT_CHARS, type ToolDeps } from "../src/mcp";
-import { apiRequest, connectChannel, MAX_RESPONSE_BYTES } from "../src/google";
+import { apiRequest, connectChannel, listConnections, MAX_RESPONSE_BYTES } from "../src/google";
 import { MAX_REQUESTS_PER_CALL } from "../src/mcp";
-import { FakeGoogle, googleDeps, isolatedKv, ManualClock, ownerAccount } from "./fakes";
+import { FakeGoogle, googleDeps, isolatedKv, ManualClock, ownerAccount, SECOND_CHANNEL } from "./fakes";
 
 async function setup() {
   const google = new FakeGoogle();
@@ -16,11 +16,18 @@ async function setup() {
   const googleAccess = googleDeps(kv, google, clock);
   const deps: ToolDeps = {
     loadSpec: () => loadSpec(discovery),
-    request: (request) => apiRequest(googleAccess, request),
+    connections: () => listConnections(googleAccess),
+    request: (connections, request) => apiRequest(googleAccess, connections, request),
   };
   const account = ownerAccount();
+  const secondAccount = ownerAccount({ channels: [SECOND_CHANNEL] });
   /** The owner signs in at /setup. */
   const connect = () => connectChannel(googleAccess, google.signIn(account));
+  /** Another channel's owner signs in at /setup later. */
+  const connectSecond = () => {
+    clock.advance(60);
+    return connectChannel(googleAccess, google.signIn(secondAccount));
+  };
   const handler = createMcpHandler(() => buildServer(deps));
   const client = new Client({ name: "test", version: "1.0.0" });
   await client.connect(
@@ -39,7 +46,7 @@ async function setup() {
     return { isError: result.isError === true, text, json: () => JSON.parse(text) };
   };
   const execute = (code: string) => call("execute", { code });
-  return { google, clock, client, call, execute, connect, account };
+  return { google, clock, client, call, execute, connect, connectSecond, account, secondAccount };
 }
 
 describe("search", () => {
@@ -257,6 +264,61 @@ describe("execute", () => {
     const result = await execute(`async () => youtube.request({ api: "youtube", path: "youtube/v3/channels" })`);
     expect(result.isError).toBe(true);
     expect(result.text).toMatch(/sign in again at https:\/\/example\.com\/setup/);
+  });
+
+  it("lists the connected channels to the code", async () => {
+    const { execute, connect, connectSecond } = await setup();
+    await connect();
+    await connectSecond();
+    const result = await execute(`async () => channels`);
+    expect(result.json()).toEqual([
+      { id: "UC-owner", title: "Example Channel", handle: "@examplechannel" },
+      { id: "UC-second", title: "Second Channel", handle: "@secondchannel" },
+    ]);
+  });
+
+  it("sends each request as the channel it names, the first connected when it names none", async () => {
+    const { google, execute, connect, connectSecond, account, secondAccount } = await setup();
+    await connect();
+    await connectSecond();
+    const result = await execute(`async () => {
+      await youtube.request({ api: "youtube", path: "youtube/v3/channels" });
+      await youtube.request({ channel: "UC-second", api: "youtube", path: "youtube/v3/channels" });
+      await youtube.request({ channel: "@SecondChannel", api: "youtube", path: "youtube/v3/channels" });
+      await youtube.request({ channel: "UC-owner", api: "youtube", path: "youtube/v3/channels" });
+    }`);
+    expect(result.isError).toBe(false);
+    expect(google.apiCalls.map((call) => call.account)).toEqual([account, secondAccount, secondAccount, account]);
+    expect(google.apiCalls.every((call) => !call.url.searchParams.has("channel"))).toBe(true);
+  });
+
+  it("names the connected channels when the code asks for another", async () => {
+    const { google, execute, connect } = await setup();
+    await connect();
+    const result = await execute(
+      `async () => youtube.request({ channel: "UC-unknown", api: "youtube", path: "youtube/v3/channels" })`,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('"UC-unknown" is not connected. Connected: UC-owner (@examplechannel)');
+    expect(google.apiCalls).toEqual([]);
+  });
+
+  it("keeps the other channels working when one owner withdrew access", async () => {
+    const { google, execute, connect, connectSecond, account } = await setup();
+    await connect();
+    await connectSecond();
+    google.revokeAccess(account);
+    const result = await execute(`async () => {
+      const outcomes = [];
+      for (const channel of channels) {
+        try { await youtube.request({ channel: channel.id, api: "youtube", path: "youtube/v3/channels" }); outcomes.push("ok"); }
+        catch (error) { outcomes.push(error.message); }
+      }
+      return outcomes;
+    }`);
+    const [first, second] = result.json();
+    expect(first).toMatch(/for Example Channel .* sign in again at https:\/\/example\.com\/setup/);
+    expect(second).toBe("ok");
   });
 
   it("stops at the request limit of one call", async () => {

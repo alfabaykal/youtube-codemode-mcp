@@ -1,8 +1,8 @@
 import type { ApiName } from "./discovery";
 
 /**
- * Google on behalf of the channel owner: the one-time sign-in, the stored
- * authorization, and read-only requests to the three YouTube APIs.
+ * Google on behalf of channel owners: the one-time sign-in per channel, the
+ * stored authorizations, and read-only requests to the three YouTube APIs.
  */
 
 export const GOOGLE_SCOPES = [
@@ -22,8 +22,13 @@ const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 const CHANNELS_URL = "https://youtube.googleapis.com/youtube/v3/channels?part=snippet&mine=true";
 
-const CONNECTION_KEY = "google:connection";
-const ACCESS_KEY = "google:access";
+/** One key per connected channel, so two owners signing in at once never overwrite each other. */
+const CHANNEL_PREFIX = "google:channel:";
+const channelKey = (channelId: string) => `${CHANNEL_PREFIX}${channelId}`;
+const accessKey = (channelId: string) => `google:access:${channelId}`;
+/** Where a version that held a single channel kept it; moved to a channel key when read. */
+const LEGACY_CONNECTION_KEY = "google:connection";
+const LEGACY_ACCESS_KEY = "google:access";
 /** An access token this close to expiry is replaced instead of used. */
 const EXPIRY_MARGIN_SECONDS = 60;
 /** A larger response would not fit the sandbox next to the code's own data. */
@@ -46,6 +51,8 @@ export interface GoogleDeps {
 export interface Connection {
   channelId: string;
   channelTitle: string;
+  /** The channel's @handle. Missing for a channel connected before handles were kept. */
+  handle?: string;
   /** Unix seconds. */
   connectedAt: number;
 }
@@ -154,14 +161,15 @@ async function token(deps: GoogleDeps, grant: Record<string, string>): Promise<T
 const normalizeHandle = (handle: string) => handle.replace(/^@/, "").toLowerCase();
 
 /**
- * Finishes the sign-in: trades the code for tokens and stores them, but only
- * when every scope was granted and the account has a channel. With `handle`
- * given, the channel must be that one.
+ * Finishes the sign-in: trades the code for tokens and stores them beside the
+ * other channels' (replacing an earlier sign-in of the same channel), but only
+ * when every scope was granted and the account has a channel. With `handles`
+ * given, the channel must be one of them.
  */
 export async function connectChannel(
   deps: GoogleDeps,
   code: string,
-  handle?: string,
+  handles: string[] = [],
 ): Promise<Connection> {
   const tokens = await token(deps, {
     grant_type: "authorization_code",
@@ -195,52 +203,108 @@ export async function connectChannel(
     items?: { id: string; snippet: { title: string; customUrl?: string } }[];
   };
   const label = (item: (typeof items)[number]) => item.snippet.customUrl ?? item.snippet.title;
-  const channel = handle
-    ? items.find((item) => normalizeHandle(item.snippet.customUrl ?? "") === normalizeHandle(handle))
+  const channel = handles.length
+    ? items.find((item) =>
+        handles.some((handle) => normalizeHandle(item.snippet.customUrl ?? "") === normalizeHandle(handle)),
+      )
     : items[0];
   if (!channel) {
     return refuse(
       items.length === 0
         ? "This Google account has no YouTube channel. Sign in with the account that owns the channel."
-        : `This account does not own the channel ${handle} (its channel: ${items.map(label).join(", ")}). Sign in with the account that owns it.`,
+        : `This account does not own ${handles.length === 1 ? "the channel" : "any of the channels"} ${handles.join(", ")} (its channel: ${items.map(label).join(", ")}). Sign in with the account that owns it.`,
     );
   }
 
+  // A repeated sign-in renews the authorization and keeps the channel's place in the list.
+  const earlier = await open<StoredConnection>(deps, channelKey(channel.id));
   const connection: StoredConnection = {
     refreshToken: tokens.refresh_token,
     channelId: channel.id,
     channelTitle: channel.snippet.title,
-    connectedAt: deps.now(),
+    ...(channel.snippet.customUrl ? { handle: channel.snippet.customUrl } : {}),
+    connectedAt: earlier?.connectedAt ?? deps.now(),
   };
-  await deps.kv.put(CONNECTION_KEY, await seal(deps, connection));
-  await storeAccessToken(deps, tokens);
+  const info = await storeConnection(deps, connection);
+  await storeAccessToken(deps, channel.id, tokens);
+  return info;
+}
+
+/** Stores the sealed authorization, with the public details as metadata for the channel list. */
+async function storeConnection(deps: GoogleDeps, connection: StoredConnection): Promise<Connection> {
   const { refreshToken: _, ...info } = connection;
+  await deps.kv.put(channelKey(info.channelId), await seal(deps, connection), { metadata: info });
   return info;
 }
 
-/** The connected channel, or null when the owner has not signed in. */
-export async function getConnection(deps: GoogleDeps): Promise<Connection | null> {
-  const stored = await open<StoredConnection>(deps, CONNECTION_KEY);
-  if (!stored) return null;
-  const { refreshToken: _, ...info } = stored;
+/** Moves the single channel an earlier version stored to its channel key, and returns it. */
+async function migrateLegacy(deps: GoogleDeps): Promise<Connection | null> {
+  const legacy = await open<StoredConnection>(deps, LEGACY_CONNECTION_KEY);
+  if (!legacy) return null;
+  const info = await storeConnection(deps, legacy);
+  await deps.kv.delete(LEGACY_CONNECTION_KEY);
+  await deps.kv.delete(LEGACY_ACCESS_KEY);
   return info;
 }
 
-async function storeAccessToken(deps: GoogleDeps, tokens: TokenResponse): Promise<string> {
+/** The connected channels, the first connected first. Empty when no owner has signed in. */
+export async function listConnections(deps: GoogleDeps): Promise<Connection[]> {
+  const migrated = await migrateLegacy(deps);
+  const byId = new Map<string, Connection>();
+  let cursor: string | undefined;
+  do {
+    const page = await deps.kv.list<Connection>({ prefix: CHANNEL_PREFIX, cursor });
+    for (const { metadata } of page.keys) if (metadata) byId.set(metadata.channelId, metadata);
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  // A key written moments ago can be missing from the list for up to a minute.
+  if (migrated) byId.set(migrated.channelId, migrated);
+  return [...byId.values()].sort(
+    (a, b) => a.connectedAt - b.connectedAt || a.channelId.localeCompare(b.channelId),
+  );
+}
+
+/**
+ * The channel a request runs as: the one named by id or @handle, or the first
+ * connected when none is named.
+ */
+export function chooseChannel(deps: GoogleDeps, connections: Connection[], channel?: unknown): Connection {
+  if (connections.length === 0) {
+    throw new GoogleError(
+      `No YouTube channel is connected. A channel owner has to sign in with Google at ${setupUrl(deps)}`,
+    );
+  }
+  if (channel === undefined || channel === null) return connections[0]!;
+  const wanted = String(channel);
+  const found = connections.find(
+    (connection) =>
+      connection.channelId === wanted ||
+      (connection.handle !== undefined && normalizeHandle(connection.handle) === normalizeHandle(wanted)),
+  );
+  if (!found) {
+    const known = connections.map((c) => `${c.channelId}${c.handle ? ` (${c.handle})` : ""}`).join(", ");
+    throw new GoogleError(
+      `The channel "${wanted}" is not connected. Connected: ${known}. Its owner can connect it at ${setupUrl(deps)}`,
+    );
+  }
+  return found;
+}
+
+async function storeAccessToken(deps: GoogleDeps, channelId: string, tokens: TokenResponse): Promise<string> {
   const expiresAt = deps.now() + (tokens.expires_in ?? 0);
-  await deps.kv.put(ACCESS_KEY, await seal(deps, { token: tokens.access_token, expiresAt }));
+  await deps.kv.put(accessKey(channelId), await seal(deps, { token: tokens.access_token, expiresAt }));
   return tokens.access_token!;
 }
 
-async function accessToken(deps: GoogleDeps, options: { fresh: boolean }): Promise<string> {
+async function accessToken(deps: GoogleDeps, channel: Connection, options: { fresh: boolean }): Promise<string> {
   if (!options.fresh) {
-    const cached = await open<{ token: string; expiresAt: number }>(deps, ACCESS_KEY);
+    const cached = await open<{ token: string; expiresAt: number }>(deps, accessKey(channel.channelId));
     if (cached && cached.expiresAt - deps.now() > EXPIRY_MARGIN_SECONDS) return cached.token;
   }
-  const connection = await open<StoredConnection>(deps, CONNECTION_KEY);
+  const connection = await open<StoredConnection>(deps, channelKey(channel.channelId));
   if (!connection) {
     throw new GoogleError(
-      `The YouTube channel is not connected. The channel owner has to sign in with Google at ${setupUrl(deps)}`,
+      `The channel ${channel.channelTitle} is not connected. Its owner has to sign in with Google at ${setupUrl(deps)}`,
     );
   }
   const tokens = await token(deps, {
@@ -249,13 +313,13 @@ async function accessToken(deps: GoogleDeps, options: { fresh: boolean }): Promi
   });
   if (tokens.error === "invalid_grant") {
     throw new GoogleError(
-      `Google no longer accepts the saved authorization (it was revoked or expired). The channel owner has to sign in again at ${setupUrl(deps)}`,
+      `Google no longer accepts the saved authorization for ${channel.channelTitle} (it was revoked or expired). The channel's owner has to sign in again at ${setupUrl(deps)}`,
     );
   }
   if (tokens.error || !tokens.access_token) {
     throw new Error(`Google token refresh: ${tokens.error ?? "no access token"}`);
   }
-  return storeAccessToken(deps, tokens);
+  return storeAccessToken(deps, channel.channelId, tokens);
 }
 
 export type QueryValue = string | number | boolean | (string | number | boolean)[] | undefined;
@@ -265,6 +329,8 @@ export interface ApiRequest {
   /** Relative to the API root, as `path` in the Discovery document: "youtube/v3/videos". */
   path: string;
   query?: Record<string, QueryValue>;
+  /** Id or @handle of a connected channel to send the request as; the first connected when missing. */
+  channel?: string;
 }
 
 function requestUrl(request: ApiRequest): URL {
@@ -311,16 +377,21 @@ async function readCapped(response: Response): Promise<string> {
 }
 
 /**
- * Sends a GET request to one of the YouTube APIs as the channel owner and
- * returns the body as JSON text; a body that is not JSON (a CSV report,
- * captions) comes back as a JSON string. Only GET exists here: the server
- * cannot change the channel.
+ * Sends a GET request to one of the YouTube APIs as the owner of the chosen
+ * connected channel and returns the body as JSON text; a body that is not JSON
+ * (a CSV report, captions) comes back as a JSON string. Only GET exists here:
+ * the server cannot change a channel.
  */
-export async function apiRequest(deps: GoogleDeps, request: ApiRequest): Promise<string> {
+export async function apiRequest(
+  deps: GoogleDeps,
+  connections: Connection[],
+  request: ApiRequest,
+): Promise<string> {
   const url = requestUrl(request);
+  const channel = chooseChannel(deps, connections, request.channel);
   const send = async (fresh: boolean) =>
     deps.fetch(url, {
-      headers: { authorization: `Bearer ${await accessToken(deps, { fresh })}` },
+      headers: { authorization: `Bearer ${await accessToken(deps, channel, { fresh })}` },
     });
   let response = await send(false);
   if (response.status === 401) {
