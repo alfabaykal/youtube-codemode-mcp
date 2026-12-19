@@ -426,6 +426,10 @@ describe("page files", () => {
       if (path.endsWith(".woff2")) {
         expect(response.headers.get("Content-Type")).toBe("font/woff2");
         expect(new TextDecoder().decode(bytes.slice(0, 4))).toBe("wOF2");
+        // Cached for a year: the name has to change with the content.
+        const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+        const hash = [...digest.slice(0, 4)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+        expect(path).toContain(`.${hash}.woff2`);
       } else {
         expect(response.headers.get("Content-Type")).toBe("image/svg+xml");
         expect(new TextDecoder().decode(bytes)).toContain("<svg");

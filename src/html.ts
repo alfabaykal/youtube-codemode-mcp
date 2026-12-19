@@ -122,8 +122,13 @@ for (const button of document.querySelectorAll("[data-copy]")) {
   button.hidden = false;
   button.addEventListener("click", async () => {
     field.select();
-    await navigator.clipboard.writeText(field.value);
-    button.textContent = "Copied";
+    try {
+      await navigator.clipboard.writeText(field.value);
+      button.textContent = "Copied";
+    } catch {
+      // The browser refused: the link stays selected for the person to copy.
+      button.textContent = "Copy failed";
+    }
   });
 }
 for (const button of document.querySelectorAll("[data-confirm]")) {
