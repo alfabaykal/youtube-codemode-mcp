@@ -1,4 +1,15 @@
 <!DOCTYPE html>
+<!--
+  VERDICT (2026-12-19)
+  Question: should the server be multi-user, with sign-in requests approved by an
+  admin, channel owners, and producers invited by email as read-only or read-and-change?
+  Answer: no. The server stays personal: one owner (OWNER_EMAIL) signs in with Google.
+  Another author connects a channel through a one-time invite link that works for
+  24 hours. Requests, approvals and producer roles are dropped.
+  Rules that carry over: a channel connected by someone else is refused without
+  naming its owner; only the owner disconnects a channel.
+  Implementation: issues #5 and #6.
+-->
 <html lang="ru">
 <head>
 <meta charset="utf-8">
