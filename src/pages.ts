@@ -1,4 +1,4 @@
-import { page } from "./auth";
+import { page } from "./html";
 
 /**
  * The home page and the privacy policy of this server. Google asks for both
@@ -20,7 +20,7 @@ function home(): Response {
     "youtube-codemode-mcp",
     `<p>A remote MCP server that lets an AI assistant such as Claude read the data of the YouTube channels connected to it: channel and video details, analytics, revenue and bulk reports. It cannot change anything on a channel.</p>
 <p>The server has two tools. <code>search</code> finds methods in the YouTube API description, and <code>execute</code> runs read-only requests to the YouTube Data, YouTube Analytics and YouTube Reporting APIs on behalf of the channel's owner.</p>
-<p>This server is run by the person who deployed it, for their own channels. Each channel's owner connects it once at <a href="/setup">/setup</a>.</p>
+<p>This server is run by the person who deployed it, for their own channels. They sign in with Google and connect channels at <a href="/setup">/setup</a>. Nobody else can sign in.</p>
 <p><a href="${PRIVACY_PATH}">Privacy policy</a> · <a href="${SOURCE_URL}">Source code</a></p>`,
   );
 }
@@ -34,13 +34,16 @@ function privacy(): Response {
 <p>With the permission of each connected channel's owner, the server reads that channel's data from the YouTube Data, YouTube Analytics and YouTube Reporting APIs: channel and video details, analytics reports, revenue reports and bulk reports. It asks Google for read-only permissions and sends only read requests, so it cannot upload, edit or delete anything.</p>
 
 <h2>When it reads data</h2>
-<p>Only when the AI assistant connected with the owner password asks for it. Each answer goes to that assistant and is not kept on the server.</p>
+<p>Only when an AI assistant asks for it, and only an assistant the deployer allowed after signing in with their Google account. Each answer goes to that assistant and is not kept on the server.</p>
 
 <h2>What the server stores</h2>
+<p>Everything below is kept in the deployer's Cloudflare D1 database.</p>
 <ul>
-  <li>The Google authorization of each connected channel's owner (a refresh token and a short-lived access token), encrypted, in the deployer's Cloudflare KV storage.</li>
+  <li>The deployer's Google account: email address, name and profile picture, their sign-in sessions, and the tokens of their Google sign-in, encrypted. The server uses them only to let the deployer in.</li>
+  <li>The Google authorization of each connected channel's owner (a refresh token and a short-lived access token), encrypted.</li>
   <li>Each connected channel's ID, title and handle and the date it was connected.</li>
-  <li>The tokens of the OAuth connection between the server and the AI assistant.</li>
+  <li>The registrations and tokens of the AI assistants the deployer allowed.</li>
+  <li>For one minute, how many sign-in requests came from each IP address, to limit abuse.</li>
   <li>A copy of Google's public API description, refreshed daily.</li>
 </ul>
 <p>It stores no channel analytics, video data or other YouTube data.</p>
@@ -49,7 +52,7 @@ function privacy(): Response {
 <p>The server sends the channel's data only to the AI assistant that requested it, and that assistant's own privacy policy applies to it. The server shares nothing with anyone else and does not use the data for advertising.</p>
 
 <h2>Withdrawing access and deleting data</h2>
-<p>The channel owner can withdraw the server's access at any time in their Google account's <a href="${GOOGLE_PERMISSIONS_URL}">third-party connections</a>. The server then can no longer read that channel's private data, such as analytics and revenue. The stored authorization stops working at once. The deployer can disconnect a channel on <a href="/setup">/setup</a>, which withdraws the access at Google and deletes that channel's stored authorization. Deleting the Worker and its KV storage in Cloudflare deletes everything listed above.</p>`,
+<p>The channel owner can withdraw the server's access at any time in their Google account's <a href="${GOOGLE_PERMISSIONS_URL}">third-party connections</a>. The server then can no longer read that channel's private data, such as analytics and revenue. The stored authorization stops working at once. The deployer can disconnect a channel on <a href="/setup">/setup</a>, which withdraws the access at Google and deletes that channel's stored authorization. Deleting the Worker and its D1 database in Cloudflare deletes everything listed above.</p>`,
   );
 }
 

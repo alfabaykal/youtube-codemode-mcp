@@ -1,3 +1,5 @@
+import type { CacheStore } from "./store";
+
 /**
  * Google API Discovery documents for the three YouTube APIs, cut down to
  * what this read-only server can call. The server reads method definitions
@@ -19,7 +21,7 @@ const KEY = "discovery:v1";
 export class DiscoveryError extends Error {}
 
 export interface DiscoveryDeps {
-  kv: KVNamespace;
+  cache: CacheStore;
   fetch: typeof fetch;
   /** Current time, Unix seconds. */
   now: () => number;
@@ -99,19 +101,19 @@ async function download(deps: DiscoveryDeps): Promise<string> {
 
 /**
  * The read-only API description as JSON text: one sliced Discovery document
- * per key of APIS. A copy younger than a day comes from KV. An older one is
- * replaced from Google, and kept in use while Google cannot be reached.
+ * per key of APIS. A copy younger than a day comes from the cache. An older
+ * one is replaced from Google, and kept in use while Google cannot be reached.
  */
 export async function loadSpec(deps: DiscoveryDeps): Promise<string> {
-  const stored = await deps.kv.getWithMetadata<{ fetchedAt: number }>(KEY);
-  const age = stored.metadata ? deps.now() - stored.metadata.fetchedAt : Infinity;
-  if (stored.value !== null && age < FRESH_SECONDS) return stored.value;
+  const stored = await deps.cache.get(KEY);
+  const age = stored ? deps.now() - stored.fetchedAt : Infinity;
+  if (stored && age < FRESH_SECONDS) return stored.value;
   try {
     const text = await download(deps);
-    await deps.kv.put(KEY, text, { metadata: { fetchedAt: deps.now() } });
+    await deps.cache.put(KEY, text, deps.now());
     return text;
   } catch (error) {
-    if (stored.value !== null) return stored.value;
+    if (stored) return stored.value;
     throw new DiscoveryError(
       `Could not load the API description from Google: ${error instanceof Error ? error.message : String(error)}`,
     );

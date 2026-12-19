@@ -1,4 +1,3 @@
-import { escape, MIN_PASSWORD_LENGTH, page, secretEquals } from "./auth";
 import {
   authorizationUrl,
   connectChannel,
@@ -8,11 +7,14 @@ import {
   type Connection,
   type GoogleDeps,
 } from "./google";
+import { escape, fromThisSite, page } from "./html";
+import { signInForm } from "./signin";
+import type { OnceStore } from "./store";
 
 /**
- * The page where each channel's owner signs in with Google, once per
- * channel. It is behind the owner password. With channel handles configured,
- * it keeps the authorization only of accounts that own one of them.
+ * The page where the server's owner connects YouTube channels: each channel's
+ * owner signs in with Google once, in the server owner's browser. Only the
+ * signed-in owner sees the page and the connected channels.
  */
 
 export const SETUP_PATH = "/setup";
@@ -24,84 +26,63 @@ const stateKey = (state: string) => `setup-state:${state}`;
 
 export interface SetupDeps {
   google: GoogleDeps;
-  ownerPassword: string;
-  /** When not empty, e.g. ["@mychannel"], only these channels' owners can connect. */
-  channelHandles?: string[];
+  once: OnceStore;
+  /** Whether the request comes from the server's owner, signed in. */
+  isOwner: (request: Request) => Promise<boolean>;
+  /** Public origin of the server, without a trailing slash. */
+  origin: string;
 }
 
 const day = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
+const TITLE = "Connect a YouTube channel";
 
-interface PageOptions {
-  notice?: string;
-  status?: number;
-  /** Changes made by this request, which the channel list can lag behind for up to a minute. */
-  connected?: Connection;
-  disconnected?: string;
+function signInPage(status = 200): Response {
+  return page(TITLE, `<p>Sign in as the server's owner to connect channels.</p>${signInForm()}`, status);
 }
 
-async function setupPage(deps: SetupDeps, options: PageOptions = {}): Promise<Response> {
-  const { notice = "", status = 200, connected, disconnected } = options;
-  let connections = await listConnections(deps.google);
-  if (connected && !connections.some((c) => c.channelId === connected.channelId)) connections.push(connected);
-  if (disconnected) connections = connections.filter((c) => c.channelId !== disconnected);
-  // The disconnect buttons belong to the form below but come after its sign-in button,
-  // so pressing Enter in the password field signs in and never disconnects a channel.
+async function setupPage(deps: SetupDeps, notice = "", status = 200): Promise<Response> {
+  const connections = await listConnections(deps.google);
+  const list = (connection: Connection) =>
+    `<li><strong>${escape(connection.channelTitle)}</strong>${connection.handle ? ` ${escape(connection.handle)}` : ""}, since ${day(connection.connectedAt)} <button form="setup" name="disconnect" value="${escape(connection.channelId)}">Disconnect</button></li>`;
   const state = connections.length
     ? `<h2>Connected channels</h2>
-<ul>${connections
-        .map(
-          (c) =>
-            `<li><strong>${escape(c.channelTitle)}</strong>${c.handle ? ` ${escape(c.handle)}` : ""}, since ${day(c.connectedAt)} <button form="setup" name="disconnect" value="${escape(c.channelId)}">Disconnect</button></li>`,
-        )
-        .join("")}</ul>
-<p>Sign in again to connect another channel, or to renew a channel whose access stopped working. Disconnect withdraws the server's access at Google and forgets the channel; both need the owner password above.</p>`
+<ul>${connections.map(list).join("")}</ul>
+<p>Connect again to renew a channel whose access stopped working. Disconnect withdraws the server's access at Google and forgets the channel.</p>`
     : "<p>No channel is connected yet.</p>";
-  const handles = deps.channelHandles ?? [];
-  const only = handles.length
-    ? `<p>This server accepts only the owner${handles.length === 1 ? " of" : "s of"} ${escape(handles.join(", "))}.</p>`
-    : "";
   return page(
-    "Connect a YouTube channel",
-    `${notice}${only}
+    TITLE,
+    `${notice}
 <p>The channel's owner has to sign in: YouTube gives analytics to the owner only. The server gets read access to channel and video details and analytics, revenue included. It cannot change the channel.</p>
-<form method="post" id="setup">
-  <p><label>Owner password<br><input type="password" name="password" autocomplete="current-password" required></label></p>
-  <p><button>Sign in with Google</button></p>
-</form>
+<form method="post" id="setup"><p><button name="connect" value="1">Sign in with Google and connect a channel</button></p></form>
 ${state}`,
     status,
   );
 }
 
+const done = (message: string) => `<p><strong>${escape(message)}</strong></p>`;
 const warn = (message: string) => `<p class="warn"><strong>${escape(message)}</strong></p>`;
 
 async function disconnect(deps: SetupDeps, channelId: string): Promise<Response> {
   try {
     const channel = await disconnectChannel(deps.google, channelId);
-    return setupPage(deps, {
-      notice: `<p><strong>Done: the channel ${escape(channel.channelTitle)} is disconnected.</strong></p>`,
-      disconnected: channelId,
-    });
+    return setupPage(deps, done(`Done: the channel ${channel.channelTitle} is disconnected.`));
   } catch (error) {
-    if (error instanceof GoogleError) return setupPage(deps, { notice: warn(error.message), status: 400 });
+    if (error instanceof GoogleError) return setupPage(deps, warn(error.message), 400);
     throw error;
   }
 }
 
 async function begin(request: Request, deps: SetupDeps): Promise<Response> {
   const form = await request.formData();
-  if (!(await secretEquals(String(form.get("password") ?? ""), deps.ownerPassword))) {
-    return setupPage(deps, { notice: warn("Wrong password."), status: 403 });
-  }
   const channelId = form.get("disconnect");
   if (channelId !== null) return disconnect(deps, String(channelId));
   const state = crypto.randomUUID() + crypto.randomUUID();
-  await deps.google.kv.put(stateKey(state), "1", { expirationTtl: STATE_TTL_SECONDS });
+  await deps.once.create(stateKey(state), new Date(deps.google.now() * 1000 + STATE_TTL_SECONDS * 1000));
   return new Response(null, {
     status: 302,
     headers: {
       Location: authorizationUrl(deps.google, state),
-      // The answer from Google is accepted only in the browser that entered the password.
+      // The answer from Google is accepted only in the browser that started the sign-in.
       "Set-Cookie": `${STATE_COOKIE}=${state}; Path=/; Max-Age=${STATE_TTL_SECONDS}; Secure; HttpOnly; SameSite=Lax`,
     },
   });
@@ -118,50 +99,37 @@ function cookie(request: Request, name: string): string | null {
 async function finish(request: Request, deps: SetupDeps): Promise<Response> {
   const params = new URL(request.url).searchParams;
   const state = params.get("state") ?? "";
-  const known =
-    state !== "" &&
-    cookie(request, STATE_COOKIE) === state &&
-    (await deps.google.kv.get(stateKey(state))) !== null;
-  if (!known) {
-    return setupPage(deps, {
-      notice: warn("This sign-in expired or was started in another browser. Start again."),
-      status: 400,
-    });
-  }
   // A state works once.
-  await deps.google.kv.delete(stateKey(state));
+  const known =
+    state !== "" && cookie(request, STATE_COOKIE) === state && (await deps.once.consume(stateKey(state)));
+  if (!known) {
+    return setupPage(deps, warn("This sign-in expired or was started in another browser. Start again."), 400);
+  }
   const code = params.get("code");
   if (!code) {
-    return setupPage(deps, {
-      notice: warn("Google gave no access: the sign-in was cancelled. Nothing changed."),
-      status: 400,
-    });
+    return setupPage(deps, warn("Google gave no access: the sign-in was cancelled. Nothing changed."), 400);
   }
   try {
-    const connection = await connectChannel(deps.google, code, deps.channelHandles);
-    return setupPage(deps, {
-      notice: `<p><strong>Done: the channel ${escape(connection.channelTitle)} is connected.</strong></p>`,
-      connected: connection,
-    });
+    const connection = await connectChannel(deps.google, code);
+    return setupPage(deps, done(`Done: the channel ${connection.channelTitle} is connected.`));
   } catch (error) {
-    if (error instanceof GoogleError) return setupPage(deps, { notice: warn(error.message), status: 400 });
+    if (error instanceof GoogleError) return setupPage(deps, warn(error.message), 400);
     throw error;
   }
 }
 
-export async function handleSetup(request: Request, deps: SetupDeps): Promise<Response> {
-  const missing = [
-    !deps.google.clientId && "GOOGLE_CLIENT_ID",
-    !deps.google.clientSecret && "GOOGLE_CLIENT_SECRET",
-    (!deps.ownerPassword || deps.ownerPassword.length < MIN_PASSWORD_LENGTH) &&
-      `OWNER_PASSWORD (${MIN_PASSWORD_LENGTH} characters or more)`,
-  ].filter(Boolean);
-  if (missing.length > 0) {
-    return page("The server is not set up", `<p>Set these secrets: ${escape(missing.join(", "))}.</p>`, 500);
-  }
+/** The response for the setup page, or null when `request` is not for it. */
+export async function handleSetup(request: Request, deps: SetupDeps): Promise<Response | null> {
   const { pathname } = new URL(request.url);
-  if (pathname === CALLBACK_PATH && request.method === "GET") return finish(request, deps);
-  if (pathname === SETUP_PATH && request.method === "GET") return setupPage(deps);
-  if (pathname === SETUP_PATH && request.method === "POST") return begin(request, deps);
-  return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
+  if (pathname !== SETUP_PATH && pathname !== CALLBACK_PATH) return null;
+  const method = pathname === SETUP_PATH ? ["GET", "POST"] : ["GET"];
+  if (!method.includes(request.method)) {
+    return new Response("Method not allowed", { status: 405, headers: { Allow: method.join(", ") } });
+  }
+  if (request.method === "POST" && !fromThisSite(request, deps.origin)) {
+    return page("Refused", "<p>The form came from another site.</p>", 403);
+  }
+  if (!(await deps.isOwner(request))) return signInPage(request.method === "GET" && pathname === SETUP_PATH ? 200 : 403);
+  if (pathname === CALLBACK_PATH) return finish(request, deps);
+  return request.method === "GET" ? setupPage(deps) : begin(request, deps);
 }

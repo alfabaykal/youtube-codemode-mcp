@@ -1,14 +1,12 @@
-import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
-
 export interface AppEnv {
-  OAUTH_KV: KVNamespace;
-  DATA_KV: KVNamespace;
-  OAUTH_PROVIDER: OAuthHelpers;
-  OWNER_PASSWORD: string;
+  /** Sign-in records, MCP clients, connected channels and the API description cache. */
+  DB: D1Database;
+  /** The Google account that may sign in and connect channels. */
+  OWNER_EMAIL: string;
+  /** Signs sessions and tokens and seals the stored Google tokens. */
+  AUTH_SECRET: string;
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
-  /** Optional. When set, e.g. "@mychannel" or "@one, @two", only these channels' owners can connect. */
-  CHANNEL_HANDLE?: string;
 }
 
 declare global {

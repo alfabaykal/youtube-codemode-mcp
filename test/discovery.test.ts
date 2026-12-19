@@ -1,12 +1,11 @@
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { DiscoveryError, FRESH_SECONDS, loadSpec, readOnlySlice } from "../src/discovery";
-import { discoveryDocument, FakeGoogle, isolatedKv, ManualClock } from "./fakes";
+import { discoveryDocument, FakeGoogle, ManualClock, memoryCache } from "./fakes";
 
 function setup() {
   const google = new FakeGoogle();
   const clock = new ManualClock(1_800_000_000);
-  const deps = { kv: isolatedKv(env.DATA_KV), fetch: google.fetch, now: clock.now };
+  const deps = { cache: memoryCache(), fetch: google.fetch, now: clock.now };
   const methodsOf = async () => {
     const spec = JSON.parse(await loadSpec(deps));
     return Object.keys(spec.youtube.resources.videos.methods);

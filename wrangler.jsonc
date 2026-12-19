@@ -3,20 +3,18 @@
   "name": "youtube-codemode-mcp",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
-  // global_fetch_strictly_public: required by the OAuth provider for
-  // Client ID Metadata Documents (SSRF protection).
+  // global_fetch_strictly_public: a client's metadata document (CIMD) on a host
+  // of this Worker's own zone is fetched over the internet too, never straight
+  // from the zone's origin server.
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "observability": { "enabled": true },
-  // No ids: Wrangler creates both namespaces in your account on the first deploy.
-  "kv_namespaces": [
-    // Tokens and clients of the OAuth server that Claude connects to.
-    { "binding": "OAUTH_KV" },
-    // Cached Discovery documents and the channel owners' sealed Google tokens.
-    { "binding": "DATA_KV" }
-  ]
+  // No id: the first `wrangler deploy` creates the database in your account.
+  // `npm run deploy` applies the migrations in migrations/ to it, then deploys.
+  // Sign-in records, MCP clients, connected channels and the API description cache.
+  "d1_databases": [{ "binding": "DB" }]
   // Secrets (wrangler secret put), see .dev.vars.example:
-  //   OWNER_PASSWORD        password for connecting from Claude and for /setup, 24+ characters
+  //   OWNER_EMAIL           the Google account that signs in and connects channels
+  //   AUTH_SECRET           32+ random characters: signs sessions and tokens, seals stored Google tokens
   //   GOOGLE_CLIENT_ID      OAuth client of your Google Cloud project
   //   GOOGLE_CLIENT_SECRET  its secret
-  //   CHANNEL_HANDLE        optional, e.g. @mychannel or "@one, @two": accept only these channels' owners
 }

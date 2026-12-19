@@ -1,19 +1,17 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { createMcpHandler } from "agents/mcp/server";
-import { env } from "cloudflare:workers";
+import { createMcpHandler } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
 import { loadSpec } from "../src/discovery";
 import { buildServer, MAX_RESULT_CHARS, type ToolDeps } from "../src/mcp";
 import { apiRequest, connectChannel, listConnections, MAX_RESPONSE_BYTES } from "../src/google";
 import { MAX_REQUESTS_PER_CALL } from "../src/mcp";
-import { FakeGoogle, googleDeps, isolatedKv, ManualClock, ownerAccount, SECOND_CHANNEL } from "./fakes";
+import { FakeGoogle, googleDeps, ManualClock, memoryCache, memoryChannels, ownerAccount, SECOND_CHANNEL } from "./fakes";
 
 async function setup() {
   const google = new FakeGoogle();
   const clock = new ManualClock(1_800_000_000);
-  const kv = isolatedKv(env.DATA_KV);
-  const discovery = { kv, fetch: google.fetch, now: clock.now };
-  const googleAccess = googleDeps(kv, google, clock);
+  const discovery = { cache: memoryCache(), fetch: google.fetch, now: clock.now };
+  const googleAccess = googleDeps(memoryChannels(), google, clock);
   const deps: ToolDeps = {
     loadSpec: () => loadSpec(discovery),
     connections: () => listConnections(googleAccess),
@@ -263,7 +261,7 @@ describe("execute", () => {
     google.revokeAccess(account);
     const result = await execute(`async () => youtube.request({ api: "youtube", path: "youtube/v3/channels" })`);
     expect(result.isError).toBe(true);
-    expect(result.text).toMatch(/sign in again at https:\/\/example\.com\/setup/);
+    expect(result.text).toMatch(/Connect it again at https:\/\/example\.com\/setup/);
   });
 
   it("lists the connected channels to the code", async () => {
@@ -317,7 +315,7 @@ describe("execute", () => {
       return outcomes;
     }`);
     const [first, second] = result.json();
-    expect(first).toMatch(/for Example Channel .* sign in again at https:\/\/example\.com\/setup/);
+    expect(first).toMatch(/for Example Channel .* Connect it again at https:\/\/example\.com\/setup/);
     expect(second).toBe("ok");
   });
 
