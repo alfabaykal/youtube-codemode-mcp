@@ -49,7 +49,7 @@ function privacy(): Response {
 <p>The server sends the channel's data only to the AI assistant that requested it, and that assistant's own privacy policy applies to it. The server shares nothing with anyone else and does not use the data for advertising.</p>
 
 <h2>Withdrawing access and deleting data</h2>
-<p>The channel owner can withdraw the server's access at any time in their Google account's <a href="${GOOGLE_PERMISSIONS_URL}">third-party connections</a>. The server then can no longer read that channel's private data, such as analytics and revenue. The stored authorization stops working at once, and the deployer can delete it, along with everything else listed above, by deleting the Worker and its KV storage in Cloudflare.</p>`,
+<p>The channel owner can withdraw the server's access at any time in their Google account's <a href="${GOOGLE_PERMISSIONS_URL}">third-party connections</a>. The server then can no longer read that channel's private data, such as analytics and revenue. The stored authorization stops working at once. The deployer can disconnect a channel on <a href="/setup">/setup</a>, which withdraws the access at Google and deletes that channel's stored authorization. Deleting the Worker and its KV storage in Cloudflare deletes everything listed above.</p>`,
   );
 }
 

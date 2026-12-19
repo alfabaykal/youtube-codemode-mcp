@@ -192,8 +192,10 @@ export class FakeGoogle {
     if (request.url === "https://oauth2.googleapis.com/revoke") {
       const token = new URLSearchParams(await request.text()).get("token")!;
       this.revoked.push(token);
-      const account = this.accessTokens.get(token);
-      if (account) this.revokeAccess(account);
+      // Revoking either token of a grant withdraws the whole grant.
+      const account = this.accessTokens.get(token) ?? this.refreshTokens.get(token);
+      if (!account) return Response.json({ error: "invalid_token" }, { status: 400 });
+      this.revokeAccess(account);
       return new Response(null, { status: 200 });
     }
 

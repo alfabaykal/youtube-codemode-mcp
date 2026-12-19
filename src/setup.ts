@@ -2,6 +2,7 @@ import { escape, MIN_PASSWORD_LENGTH, page, secretEquals } from "./auth";
 import {
   authorizationUrl,
   connectChannel,
+  disconnectChannel,
   GoogleError,
   listConnections,
   type Connection,
@@ -30,26 +31,30 @@ export interface SetupDeps {
 
 const day = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
 
-async function setupPage(
-  deps: SetupDeps,
-  notice = "",
-  status = 200,
-  justConnected?: Connection,
-): Promise<Response> {
-  const connections = await listConnections(deps.google);
-  // A channel stored moments ago can be missing from the list for up to a minute.
-  if (justConnected && !connections.some((c) => c.channelId === justConnected.channelId)) {
-    connections.push(justConnected);
-  }
+interface PageOptions {
+  notice?: string;
+  status?: number;
+  /** Changes made by this request, which the channel list can lag behind for up to a minute. */
+  connected?: Connection;
+  disconnected?: string;
+}
+
+async function setupPage(deps: SetupDeps, options: PageOptions = {}): Promise<Response> {
+  const { notice = "", status = 200, connected, disconnected } = options;
+  let connections = await listConnections(deps.google);
+  if (connected && !connections.some((c) => c.channelId === connected.channelId)) connections.push(connected);
+  if (disconnected) connections = connections.filter((c) => c.channelId !== disconnected);
+  // The disconnect buttons belong to the form below but come after its sign-in button,
+  // so pressing Enter in the password field signs in and never disconnects a channel.
   const state = connections.length
-    ? `<p>Connected channels:</p>
+    ? `<h2>Connected channels</h2>
 <ul>${connections
         .map(
           (c) =>
-            `<li><strong>${escape(c.channelTitle)}</strong>${c.handle ? ` ${escape(c.handle)}` : ""}, since ${day(c.connectedAt)}</li>`,
+            `<li><strong>${escape(c.channelTitle)}</strong>${c.handle ? ` ${escape(c.handle)}` : ""}, since ${day(c.connectedAt)} <button form="setup" name="disconnect" value="${escape(c.channelId)}">Disconnect</button></li>`,
         )
         .join("")}</ul>
-<p>Sign in again to connect another channel, or to renew a channel whose access stopped working.</p>`
+<p>Sign in again to connect another channel, or to renew a channel whose access stopped working. Disconnect withdraws the server's access at Google and forgets the channel; both need the owner password above.</p>`
     : "<p>No channel is connected yet.</p>";
   const handles = deps.channelHandles ?? [];
   const only = handles.length
@@ -57,23 +62,39 @@ async function setupPage(
     : "";
   return page(
     "Connect a YouTube channel",
-    `${notice}${state}${only}
+    `${notice}${only}
 <p>The channel's owner has to sign in: YouTube gives analytics to the owner only. The server gets read access to channel and video details and analytics, revenue included. It cannot change the channel.</p>
-<form method="post">
+<form method="post" id="setup">
   <p><label>Owner password<br><input type="password" name="password" autocomplete="current-password" required></label></p>
   <p><button>Sign in with Google</button></p>
-</form>`,
+</form>
+${state}`,
     status,
   );
 }
 
 const warn = (message: string) => `<p class="warn"><strong>${escape(message)}</strong></p>`;
 
+async function disconnect(deps: SetupDeps, channelId: string): Promise<Response> {
+  try {
+    const channel = await disconnectChannel(deps.google, channelId);
+    return setupPage(deps, {
+      notice: `<p><strong>Done: the channel ${escape(channel.channelTitle)} is disconnected.</strong></p>`,
+      disconnected: channelId,
+    });
+  } catch (error) {
+    if (error instanceof GoogleError) return setupPage(deps, { notice: warn(error.message), status: 400 });
+    throw error;
+  }
+}
+
 async function begin(request: Request, deps: SetupDeps): Promise<Response> {
   const form = await request.formData();
   if (!(await secretEquals(String(form.get("password") ?? ""), deps.ownerPassword))) {
-    return setupPage(deps, warn("Wrong password."), 403);
+    return setupPage(deps, { notice: warn("Wrong password."), status: 403 });
   }
+  const channelId = form.get("disconnect");
+  if (channelId !== null) return disconnect(deps, String(channelId));
   const state = crypto.randomUUID() + crypto.randomUUID();
   await deps.google.kv.put(stateKey(state), "1", { expirationTtl: STATE_TTL_SECONDS });
   return new Response(null, {
@@ -102,24 +123,28 @@ async function finish(request: Request, deps: SetupDeps): Promise<Response> {
     cookie(request, STATE_COOKIE) === state &&
     (await deps.google.kv.get(stateKey(state))) !== null;
   if (!known) {
-    return setupPage(deps, warn("This sign-in expired or was started in another browser. Start again."), 400);
+    return setupPage(deps, {
+      notice: warn("This sign-in expired or was started in another browser. Start again."),
+      status: 400,
+    });
   }
   // A state works once.
   await deps.google.kv.delete(stateKey(state));
   const code = params.get("code");
   if (!code) {
-    return setupPage(deps, warn("Google gave no access: the sign-in was cancelled. Nothing changed."), 400);
+    return setupPage(deps, {
+      notice: warn("Google gave no access: the sign-in was cancelled. Nothing changed."),
+      status: 400,
+    });
   }
   try {
     const connection = await connectChannel(deps.google, code, deps.channelHandles);
-    return setupPage(
-      deps,
-      `<p><strong>Done: the channel ${escape(connection.channelTitle)} is connected.</strong></p>`,
-      200,
-      connection,
-    );
+    return setupPage(deps, {
+      notice: `<p><strong>Done: the channel ${escape(connection.channelTitle)} is connected.</strong></p>`,
+      connected: connection,
+    });
   } catch (error) {
-    if (error instanceof GoogleError) return setupPage(deps, warn(error.message), 400);
+    if (error instanceof GoogleError) return setupPage(deps, { notice: warn(error.message), status: 400 });
     throw error;
   }
 }

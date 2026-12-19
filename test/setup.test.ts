@@ -44,7 +44,15 @@ function setup(overrides: Partial<SetupDeps> = {}) {
     return get(`/setup/callback?state=${state}&code=${google.signIn(account)}`, cookie);
   };
   const connected = () => listConnections(deps.google);
-  return { google, clock, deps, get, submit, begin, signIn, connected };
+  const disconnect = (channelId: string, password = PASSWORD) =>
+    handleSetup(
+      new Request(`${ORIGIN}/setup`, {
+        method: "POST",
+        body: new URLSearchParams({ password, disconnect: channelId }),
+      }),
+      deps,
+    );
+  return { google, clock, deps, get, submit, begin, signIn, connected, disconnect };
 }
 
 describe("/setup", () => {
@@ -139,6 +147,66 @@ describe("/setup", () => {
     expect((await connected()).map((c) => c.channelId)).toEqual(["UC-owner"]);
     expect(await kv.get("google:connection")).toBeNull();
     expect(await kv.get("google:channel:UC-owner")).not.toBeNull();
+  });
+
+  it("disconnects a channel: withdraws its access at Google and keeps the others", async () => {
+    const { google, clock, signIn, connected, disconnect } = setup();
+    const owner = ownerAccount();
+    await signIn(owner);
+    clock.advance(60);
+    await signIn(ownerAccount({ channels: [SECOND_CHANNEL] }));
+    const response = await disconnect("UC-owner");
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("the channel Example Channel is disconnected");
+    expect(html).not.toContain('value="UC-owner"');
+    expect(google.revoked).toEqual([owner.refreshToken]);
+    expect((await connected()).map((c) => c.channelId)).toEqual(["UC-second"]);
+  });
+
+  it("forgets a channel whose owner already withdrew access at Google", async () => {
+    const { google, signIn, connected, disconnect } = setup();
+    const owner = ownerAccount();
+    await signIn(owner);
+    google.revokeAccess(owner);
+    expect((await disconnect("UC-owner")).status).toBe(200);
+    expect(await connected()).toEqual([]);
+  });
+
+  it("keeps the channel when Google cannot be reached to withdraw access", async () => {
+    const { google, signIn, connected, disconnect } = setup();
+    await signIn(ownerAccount());
+    google.down = true;
+    const response = await disconnect("UC-owner");
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("the channel stays connected");
+    expect((await connected()).map((c) => c.channelId)).toEqual(["UC-owner"]);
+  });
+
+  it("does not disconnect without the owner password", async () => {
+    const { google, signIn, connected, disconnect } = setup();
+    await signIn(ownerAccount());
+    const response = await disconnect("UC-owner", "not-the-owner-password-0000000");
+    expect(response.status).toBe(403);
+    expect(google.revoked).toEqual([]);
+    expect((await connected()).map((c) => c.channelId)).toEqual(["UC-owner"]);
+  });
+
+  it("says so when asked to disconnect a channel that is not connected", async () => {
+    const { disconnect } = setup();
+    const response = await disconnect("UC-unknown");
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("This channel is not connected");
+  });
+
+  it("puts the sign-in button before the disconnect buttons, so Enter never disconnects", async () => {
+    const { get, signIn } = setup();
+    await signIn(ownerAccount());
+    const html = await (await get("/setup")).text();
+    const buttons = [...html.matchAll(/<button[^>]*>/g)].map((match) => match[0]);
+    expect(buttons[0]).toBe("<button>");
+    expect(buttons.slice(1).every((button) => button.includes('form="setup" name="disconnect"'))).toBe(true);
+    expect(html).toContain('<form method="post" id="setup">');
   });
 
   it("refuses an account without a channel", async () => {

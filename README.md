@@ -89,7 +89,7 @@ Optional: `npx wrangler secret put CHANNEL_HANDLE` with a value like `@mychannel
 4. Tick all three permissions. Without any one of them the server does not keep the sign-in.
 5. The page says "Done: the channel … is connected".
 
-To add another channel, its owner repeats these steps. Signing in again with a connected channel renews its access and keeps it in its place.
+To add another channel, its owner repeats these steps. Signing in again with a connected channel renews its access and keeps it in its place. To remove a channel, enter the owner password on `/setup` and click Disconnect next to it: the server withdraws its access at Google and deletes the stored authorization.
 
 You sign in again only if you removed the app's access or the server was not used for six months. In those cases `execute` says that a new sign-in is needed.
 

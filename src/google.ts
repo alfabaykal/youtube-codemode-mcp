@@ -265,6 +265,32 @@ export async function listConnections(deps: GoogleDeps): Promise<Connection[]> {
 }
 
 /**
+ * Withdraws the server's access to a connected channel at Google, then forgets
+ * the channel. When Google cannot be reached, the channel stays connected, so
+ * an authorization Google still honours is never left behind unrecorded.
+ */
+export async function disconnectChannel(deps: GoogleDeps, channelId: string): Promise<Connection> {
+  const stored = await open<StoredConnection>(deps, channelKey(channelId));
+  if (!stored) throw new GoogleError("This channel is not connected.");
+  const response = await deps.fetch(REVOKE_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ token: stored.refreshToken }),
+  });
+  await response.body?.cancel();
+  // 400 means Google no longer knows the token: the owner already withdrew access.
+  if (!response.ok && response.status !== 400) {
+    throw new GoogleError(
+      `Google did not answer (HTTP ${response.status}), so the channel stays connected. Try again in a minute.`,
+    );
+  }
+  await deps.kv.delete(channelKey(channelId));
+  await deps.kv.delete(accessKey(channelId));
+  const { refreshToken: _, ...info } = stored;
+  return info;
+}
+
+/**
  * The channel a request runs as: the one named by id or @handle, or the first
  * connected when none is named.
  */
