@@ -13,6 +13,7 @@ import { apiRequest, listConnections, type GoogleDeps } from "./google";
 import { escape, page } from "./html";
 import { buildServer } from "./mcp";
 import { fetchClientMetadataResource, outbound } from "./outbound";
+import { handleInvite } from "./invite";
 import { handlePage } from "./pages";
 import { handleSetup } from "./setup";
 import { handleSignIn } from "./signin";
@@ -125,6 +126,7 @@ function appFor(origin: string, env: Env) {
     return (
       (await handleSignIn(request, { auth, origin })) ??
       (await handleSetup(request, { google, once, isOwner, origin })) ??
+      (await handleInvite(request, { google, once }, origin)) ??
       new Response("Not found", { status: 404 })
     );
   };

@@ -1,6 +1,6 @@
 import { APIS } from "../src/discovery";
 import { GOOGLE_SCOPES, type GoogleDeps } from "../src/google";
-import type { CacheStore, ChannelRecord, ChannelStore, OnceStore } from "../src/store";
+import type { CacheStore, ChannelRecord, ChannelStore, OnceRecord, OnceStore } from "../src/store";
 
 /** Connected channels kept in memory, so each test starts with none. */
 export function memoryChannels(): ChannelStore {
@@ -27,13 +27,16 @@ export function memoryCache(): CacheStore {
 }
 
 export function memoryOnce(clock: ManualClock): OnceStore {
-  const expiry = new Map<string, number>();
+  const records = new Map<string, OnceRecord>();
+  const live = (record: OnceRecord | undefined) =>
+    record !== undefined && record.expiresAt.getTime() > clock.now() * 1000 ? record : null;
   return {
-    create: async (id, expiresAt) => void expiry.set(id, expiresAt.getTime()),
+    create: async (id, value, expiresAt) => void records.set(id, { value, expiresAt }),
+    find: async (id) => live(records.get(id)),
     consume: async (id) => {
-      const expiresAt = expiry.get(id);
-      expiry.delete(id);
-      return expiresAt !== undefined && expiresAt > clock.now() * 1000;
+      const record = records.get(id);
+      records.delete(id);
+      return live(record);
     },
   };
 }

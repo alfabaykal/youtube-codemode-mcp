@@ -115,25 +115,36 @@ describe("onceStore", () => {
   const now = 1_800_000_000;
   const at = (seconds: number) => new Date(seconds * 1000);
 
-  it("answers yes once for a value that has not expired", async () => {
+  it("hands a record over once, with its value and expiry", async () => {
     const once = onceStore((await context).internalAdapter, () => now);
     const id = unique();
-    await once.create(id, at(now + 600));
-    expect([await once.consume(id), await once.consume(id)]).toEqual([true, false]);
+    await once.create(id, "purpose", at(now + 600));
+    expect(await once.consume(id)).toEqual({ value: "purpose", expiresAt: at(now + 600) });
+    expect(await once.consume(id)).toBeNull();
   });
 
-  it("answers no for an expired value and for one never created", async () => {
+  it("finds a record without using it up", async () => {
     const once = onceStore((await context).internalAdapter, () => now);
     const id = unique();
-    await once.create(id, at(now - 1));
-    expect([await once.consume(id), await once.consume(unique())]).toEqual([false, false]);
+    await once.create(id, "purpose", at(now + 600));
+    expect(await once.find(id)).toEqual({ value: "purpose", expiresAt: at(now + 600) });
+    expect((await once.consume(id))?.value).toBe("purpose");
+    expect(await once.find(id)).toBeNull();
   });
 
-  it("answers yes to one of two consumers at once", async () => {
+  it("knows no expired record and none never created", async () => {
     const once = onceStore((await context).internalAdapter, () => now);
     const id = unique();
-    await once.create(id, at(now + 600));
+    await once.create(id, "purpose", at(now - 1));
+    expect(await once.find(id)).toBeNull();
+    expect([await once.consume(id), await once.consume(unique())]).toEqual([null, null]);
+  });
+
+  it("hands a record to one of two consumers at once", async () => {
+    const once = onceStore((await context).internalAdapter, () => now);
+    const id = unique();
+    await once.create(id, "purpose", at(now + 600));
     const answers = await Promise.all([once.consume(id), once.consume(id)]);
-    expect(answers.filter(Boolean)).toHaveLength(1);
+    expect(answers.filter((answer) => answer !== null)).toHaveLength(1);
   });
 });

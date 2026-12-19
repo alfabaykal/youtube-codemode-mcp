@@ -63,11 +63,18 @@ export interface CacheStore {
   put(key: string, value: string, fetchedAt: number): Promise<void>;
 }
 
-/** Short-lived single-use values, such as the state of a Google sign-in. */
+/** A short-lived single-use record, such as the state of a Google sign-in or an invite. */
+export interface OnceRecord {
+  value: string;
+  expiresAt: Date;
+}
+
 export interface OnceStore {
-  create(id: string, expiresAt: Date): Promise<void>;
-  /** True once for a value created before and not yet expired. */
-  consume(id: string): Promise<boolean>;
+  create(id: string, value: string, expiresAt: Date): Promise<void>;
+  /** The record while it has not expired, left in place. */
+  find(id: string): Promise<OnceRecord | null>;
+  /** The record while it has not expired, removed: of callers at the same time, one gets it. */
+  consume(id: string): Promise<OnceRecord | null>;
 }
 
 interface Row {
@@ -150,15 +157,19 @@ export function cacheStore(adapter: Adapter): CacheStore {
 /** Kept in Better Auth's verification table, which it cleans of expired values itself. */
 export function onceStore(internalAdapter: {
   createVerificationValue(data: { identifier: string; value: string; expiresAt: Date }): Promise<unknown>;
-  consumeVerificationValue(identifier: string): Promise<{ expiresAt: Date } | null>;
+  findVerificationValue(identifier: string): Promise<OnceRecord | null>;
+  consumeVerificationValue(identifier: string): Promise<OnceRecord | null>;
 }, now: () => number): OnceStore {
+  const live = (found: OnceRecord | null): OnceRecord | null => {
+    if (found === null) return null;
+    const expiresAt = new Date(found.expiresAt);
+    return expiresAt.getTime() > now() * 1000 ? { value: found.value, expiresAt } : null;
+  };
   return {
-    async create(id, expiresAt) {
-      await internalAdapter.createVerificationValue({ identifier: id, value: "1", expiresAt });
+    async create(id, value, expiresAt) {
+      await internalAdapter.createVerificationValue({ identifier: id, value, expiresAt });
     },
-    async consume(id) {
-      const found = await internalAdapter.consumeVerificationValue(id);
-      return found !== null && new Date(found.expiresAt).getTime() > now() * 1000;
-    },
+    find: async (id) => live(await internalAdapter.findVerificationValue(id)),
+    consume: async (id) => live(await internalAdapter.consumeVerificationValue(id)),
   };
 }

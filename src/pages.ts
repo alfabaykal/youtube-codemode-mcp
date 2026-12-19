@@ -20,7 +20,7 @@ function home(): Response {
     "youtube-codemode-mcp",
     `<p>A remote MCP server that lets an AI assistant such as Claude read the data of the YouTube channels connected to it: channel and video details, analytics, revenue and bulk reports. It cannot change anything on a channel.</p>
 <p>The server has two tools. <code>search</code> finds methods in the YouTube API description, and <code>execute</code> runs read-only requests to the YouTube Data, YouTube Analytics and YouTube Reporting APIs on behalf of the channel's owner.</p>
-<p>This server is run by the person who deployed it, for their own channels. They sign in with Google and connect channels at <a href="/setup">/setup</a>. Nobody else can sign in.</p>
+<p>This server is run by the person who deployed it, for their own channels. They sign in with Google and connect channels at <a href="/setup">/setup</a>, or send another channel's owner a one-time invite link to connect theirs. Nobody else can sign in.</p>
 <p><a href="${PRIVACY_PATH}">Privacy policy</a> · <a href="${SOURCE_URL}">Source code</a></p>`,
   );
 }

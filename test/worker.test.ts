@@ -2,7 +2,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
-import { FakeGoogle, ownerAccount, type FakeAccount } from "./fakes";
+import { FakeGoogle, ownerAccount, SECOND_CHANNEL, type FakeAccount } from "./fakes";
 
 // The whole server as an MCP client and the owner's browser see it, with Google
 // faked at the network boundary. Tests in this file share one database.
@@ -371,6 +371,28 @@ describe("the setup page", () => {
     expect(location(back).pathname).toBe("/setup");
     const html = await (await browser.open("/setup")).text();
     expect(html).toContain("Sign in with Google and connect a channel");
+  });
+});
+
+describe("invite links", () => {
+  it("let another author connect their channel from their own browser", async () => {
+    const owner = new Browser();
+    await signInWithGoogle(owner, new URL(`${ORIGIN}/sign-in`), ownerAccount());
+    const created = await owner.submit("/setup", { invite: "1" });
+    const link = /value="(https:\/\/example\.com\/invite\/[^"]+)"/.exec(await created.text())?.[1];
+    expect(link).toBeTruthy();
+
+    const author = new Browser();
+    expect((await author.open(link!)).status).toBe(200);
+    const toGoogle = await author.submit(new URL(link!).pathname, {});
+    expect(toGoogle.status).toBe(302);
+    const state = location(toGoogle).searchParams.get("state");
+    const account = ownerAccount({ email: "author@example.com", channels: [SECOND_CHANNEL] });
+    const done = await author.open(`/setup/callback?state=${state}&code=${google.signIn(account)}`);
+    expect(await done.text()).toContain("Done: the channel Second Channel is connected");
+
+    expect(await (await owner.open("/setup")).text()).toContain("Second Channel");
+    expect((await author.open(link!)).status).toBe(410);
   });
 });
 
