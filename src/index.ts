@@ -127,7 +127,7 @@ function appFor(origin: string, env: Env) {
       (await handleSignIn(request, { auth, origin })) ??
       (await handleSetup(request, { google, once, isOwner, origin })) ??
       (await handleInvite(request, { google, once }, origin)) ??
-      new Response("Not found", { status: 404 })
+      page("Page not found", `<p>There is no page at this address. <a href="/">Go to the home page</a>.</p>`, 404)
     );
   };
 }
@@ -140,7 +140,12 @@ export default {
     if (publicPage) return publicPage;
     const missing = missingSettings(env);
     if (missing.length > 0) {
-      return page("The server is not set up", `<p>Set these secrets: ${escape(missing.join(", "))}.</p>`, 500);
+      const list = missing.map((name) => `<li><code>${escape(name)}</code></li>`).join("");
+      return page(
+        "The server is not set up",
+        `<p>Set these secrets with <code>npx wrangler secret put</code>, then open this page again:</p><ul>${list}</ul>`,
+        500,
+      );
     }
     const { origin } = new URL(request.url);
     let app = apps.get(origin);

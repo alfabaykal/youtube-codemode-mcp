@@ -102,8 +102,8 @@ describe("invite links", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
     const html = await response.text();
-    expect(html).toContain("change the channel through an AI assistant");
-    expect(html).toContain("Sign in with Google and connect your channel");
+    expect(html).toContain("Edit videos, playlists and channel details");
+    expect(html).toContain("Connect your channel");
   });
 
   it("connects the author's channel from their own browser, without signing in to the server", async () => {
@@ -111,7 +111,7 @@ describe("invite links", () => {
     const response = await connectWith(await createLink(), author());
     expect(response.status).toBe(200);
     const html = await response.text();
-    expect(html).toContain("Done: the channel Second Channel is connected");
+    expect(html).toContain("The channel Second Channel is connected");
     expect(await connected()).toEqual(["Second Channel"]);
   });
 

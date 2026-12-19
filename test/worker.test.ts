@@ -370,7 +370,7 @@ describe("the setup page", () => {
     const back = await signInWithGoogle(browser, new URL(`${ORIGIN}/sign-in`), ownerAccount());
     expect(location(back).pathname).toBe("/setup");
     const html = await (await browser.open("/setup")).text();
-    expect(html).toContain("Sign in with Google and connect a channel");
+    expect(html).toContain("Connect a channel");
   });
 });
 
@@ -407,7 +407,7 @@ describe("invite links", () => {
     const state = location(toGoogle).searchParams.get("state");
     const account = ownerAccount({ email: "author@example.com", channels: [SECOND_CHANNEL] });
     const done = await author.open(`/setup/callback?state=${state}&code=${google.signIn(account)}`);
-    expect(await done.text()).toContain("Done: the channel Second Channel is connected");
+    expect(await done.text()).toContain("The channel Second Channel is connected");
 
     expect(await (await owner.open("/setup")).text()).toContain("Second Channel");
     expect((await author.open(link!)).status).toBe(410);

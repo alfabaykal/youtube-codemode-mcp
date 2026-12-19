@@ -1,4 +1,4 @@
-import { page } from "./html";
+import { ACCESS, GOOGLE_PERMISSIONS_URL, PRIVACY_PATH, page } from "./html";
 
 /**
  * The home page and the privacy policy of this server. Google asks for both
@@ -8,20 +8,24 @@ import { page } from "./html";
  */
 
 export const HOME_PATH = "/";
-export const PRIVACY_PATH = "/privacy";
 
-const SOURCE_URL = "https://github.com/alfabaykal/youtube-codemode-mcp";
-const GOOGLE_PERMISSIONS_URL = "https://myaccount.google.com/connections";
 const GOOGLE_PRIVACY_URL = "https://policies.google.com/privacy";
 const YOUTUBE_TERMS_URL = "https://www.youtube.com/t/terms";
 
 function home(): Response {
   return page(
-    "youtube-codemode-mcp",
-    `<p>A remote MCP server that lets an AI assistant such as Claude read the data of the YouTube channels connected to it and change those channels: channel and video details, analytics, revenue and bulk reports; editing videos and playlists, replying to and moderating comments.</p>
-<p>The server has three tools. <code>search</code> finds methods in the YouTube API description, <code>execute</code> sends read requests to the YouTube Data, YouTube Analytics and YouTube Reporting APIs on behalf of the channel's owner, and <code>change</code> sends requests that change the channel. <code>change</code> is marked as a tool that changes data, so an assistant can ask its user before each call.</p>
-<p>This server is run by the person who deployed it, for their own channels. They sign in with Google and connect channels at <a href="/setup">/setup</a>, or send another channel's owner a one-time invite link to connect theirs. Nobody else can sign in.</p>
-<p><a href="${PRIVACY_PATH}">Privacy policy</a> · <a href="${SOURCE_URL}">Source code</a></p>`,
+    "YouTube channels for your AI assistant",
+    `<p class="lead">A remote MCP server that lets an AI assistant such as Claude read the YouTube channels connected to it and change them when you ask.</p>
+${ACCESS}
+<h2>Tools</h2>
+<dl class="facts">
+<dt><code>search</code></dt><dd>Finds methods in the description of the YouTube Data, Analytics and Reporting APIs.</dd>
+<dt><code>execute</code></dt><dd>Sends read requests to those APIs on behalf of the channel's owner.</dd>
+<dt><code>change</code></dt><dd>Sends requests that change a channel. It is marked as a tool that changes data, so the assistant can ask you before each call.</dd>
+</dl>
+<h2>Who can use it</h2>
+<p>The person who deployed this server, for their own channels. They sign in with Google and connect channels, or send another channel's owner a one-time invite link to connect theirs. Nobody else can sign in.</p>
+<p class="actions"><a class="button secondary" href="/setup">Manage channels</a></p>`,
   );
 }
 
@@ -52,7 +56,7 @@ function privacy(): Response {
 <p>The server sends the channel's data only to the AI assistant that requested it, and that assistant's own privacy policy applies to it. The server shares nothing with anyone else and does not use the data for advertising.</p>
 
 <h2>Withdrawing access and deleting data</h2>
-<p>The channel owner can withdraw the server's access at any time in their Google account's <a href="${GOOGLE_PERMISSIONS_URL}">third-party connections</a>. The server then can no longer read that channel's private data, such as analytics and revenue. The stored authorization stops working at once. The deployer can disconnect a channel on <a href="/setup">/setup</a>, which withdraws the access at Google and deletes that channel's stored authorization. Deleting the Worker and its D1 database in Cloudflare deletes everything listed above.</p>`,
+<p>The channel owner can withdraw the server's access at any time in their Google account's <a href="${GOOGLE_PERMISSIONS_URL}">third-party connections</a>. The server then can no longer read that channel's private data, such as analytics and revenue. The stored authorization stops working at once. The deployer can disconnect a channel on the <a href="/setup">channels page</a>, which withdraws the access at Google and deletes that channel's stored authorization. Deleting the Worker and its D1 database in Cloudflare deletes everything listed above.</p>`,
   );
 }
 

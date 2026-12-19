@@ -87,11 +87,11 @@ Upgrading from a version that asked for a password: delete the `OWNER_PASSWORD` 
 ### 4. Connect the channels
 
 1. Open `<worker>/setup`, click "Sign in with Google" and choose the `OWNER_EMAIL` account.
-2. Click "Sign in with Google and connect a channel".
+2. Click "Connect a channel".
 3. Choose the account that owns the channel. If the channel belongs to a Brand Account, Google offers to choose it.
 4. Google warns that the app is not verified. Click Advanced and continue to the app.
 5. Tick every permission. Without any one of them the server does not keep the connection.
-6. The page says "Done: the channel … is connected".
+6. The page says "The channel … is connected".
 
 To add another channel, repeat steps 2–6 with its owner's account. If its owner is somewhere else, click "Create an invite link" and send them the link: they open it, sign in with their Google account and connect the channel, without signing in to the server. A link connects one channel and works for 24 hours; anyone who has it can use it. Connecting a channel again renews its access and keeps it in its place. To remove a channel, click Disconnect next to it on `/setup`: the server withdraws its access at Google and deletes the stored authorization.
 
@@ -113,8 +113,10 @@ npm run deploy
 
 For `wrangler dev`, copy `.dev.vars.example` to `.dev.vars`, fill it in, and create the local tables with `npx wrangler d1 migrations apply DB --local`.
 
+The pages share one frame in `src/html.ts`. Their font and icon are in `public/`, which Cloudflare serves as static assets without running the Worker.
+
 The tables come from Better Auth's schema and the plugin in `src/store.ts`. After changing either, write the next migration with `npm run db:generate -- --output migrations/0002_<what-changed>.sql`: it compares the schema with the migrations already in `migrations/` and writes only what is missing.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The font in `public/fonts/` is Fira Sans Condensed under the SIL Open Font License, see [OFL.txt](public/fonts/OFL.txt).

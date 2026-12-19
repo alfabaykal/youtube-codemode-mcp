@@ -118,7 +118,7 @@ describe("/setup", () => {
     const { get, signIn, connected } = setup();
     const response = await signIn(ownerAccount());
     expect(response.status).toBe(200);
-    expect(await response.text()).toContain("the channel Example Channel is connected");
+    expect(await response.text()).toContain("The channel Example Channel is connected");
     expect(await connected()).toEqual([
       {
         channelId: "UC-owner",
@@ -127,7 +127,7 @@ describe("/setup", () => {
         connectedAt: 1_800_000_000,
       },
     ]);
-    expect(await (await get("/setup")).text()).toContain("@examplechannel, since 2027-01-15");
+    expect(await (await get("/setup")).text()).toContain("@examplechannel, connected 15 Jan 2027");
   });
 
   it("does not store the Google tokens readably", async () => {
@@ -144,7 +144,7 @@ describe("/setup", () => {
     await signIn(ownerAccount());
     clock.advance(60);
     const response = await signIn(ownerAccount({ channels: [SECOND_CHANNEL] }));
-    expect(await response.text()).toContain("the channel Second Channel is connected");
+    expect(await response.text()).toContain("The channel Second Channel is connected");
     expect((await connected()).map((c) => c.channelId)).toEqual(["UC-owner", "UC-second"]);
     const html = await (await get("/setup")).text();
     expect(html).toContain("Example Channel");
@@ -173,7 +173,7 @@ describe("/setup", () => {
     const response = await disconnect("UC-owner");
     expect(response.status).toBe(200);
     const html = await response.text();
-    expect(html).toContain("the channel Example Channel is disconnected");
+    expect(html).toContain("The channel Example Channel is disconnected");
     expect(html).not.toContain('value="UC-owner"');
     expect(google.revoked).toEqual([owner.refreshToken]);
     expect((await connected()).map((c) => c.channelId)).toEqual(["UC-second"]);

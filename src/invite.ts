@@ -1,7 +1,6 @@
 import { sendToGoogle, type ConnectDeps, type GoogleAnswer } from "./connect";
 import { connectChannel, GoogleError } from "./google";
-import { escape, fromThisSite, page } from "./html";
-import { PRIVACY_PATH } from "./pages";
+import { ACCESS, fromThisSite, GOOGLE_PERMISSIONS_URL, notice, page, refused } from "./html";
 
 /**
  * Invite links: the owner sends one to another channel's owner, who opens it
@@ -14,7 +13,6 @@ export const INVITE_PATH = "/invite/";
 const INVITE_TTL_SECONDS = 24 * 60 * 60;
 const PURPOSE_PREFIX = "invite:";
 const TITLE = "Connect your YouTube channel";
-const GOOGLE_PERMISSIONS_URL = "https://myaccount.google.com/connections";
 
 const inviteKey = (id: string) => `invite:${id}`;
 
@@ -43,17 +41,22 @@ export async function createInvite(deps: ConnectDeps, origin: string): Promise<I
 
 // The link is in the address bar: pages it opens must not pass it on in the Referer header.
 const noReferrer = () => new Headers({ "Referrer-Policy": "no-referrer" });
-const guestPage = (body: string, status = 200) => page(TITLE, body, status, noReferrer());
-const notice = (message: string) => `<p><strong>${escape(message)}</strong></p>`;
-const warn = (message: string) => `<p class="warn"><strong>${escape(message)}</strong></p>`;
+const guestPage = (body: string, status = 200, title = TITLE) => page(title, body, status, noReferrer());
+const WITHDRAW = `<p class="small">You can withdraw the access at any time in your Google account's <a href="${GOOGLE_PERMISSIONS_URL}">third-party connections</a>.</p>`;
 
-const UNUSABLE = "This invite link was already used or has expired. Ask the person who sent it for a new one.";
+const UNUSABLE = "It was already used or has expired. Ask the person who sent it for a new one.";
+const unusable = () => guestPage(notice("warn", UNUSABLE), 410, "This invite link no longer works");
 
 function invitePage(): Response {
-  return guestPage(`<p>The owner of this server invites you to connect your YouTube channel. Once it is connected, they can read the channel's details and analytics, revenue included, and change the channel through an AI assistant: edit videos and playlists, reply to and moderate comments.</p>
-<p>Google warns that the app is not verified: click Advanced and continue to the app. Then tick every permission.</p>
-<form method="post"><button>Sign in with Google and connect your channel</button></form>
-<p>You can withdraw the server's access at any time in your Google account's <a href="${GOOGLE_PERMISSIONS_URL}">third-party connections</a>. <a href="${PRIVACY_PATH}">Privacy policy</a></p>`);
+  return guestPage(`<p class="lead">The owner of this server invites you to connect your channel to their AI assistant. Once it is connected, the assistant can:</p>
+${ACCESS}
+<ol class="steps">
+<li>Sign in with the Google account that owns the channel.</li>
+<li>Google warns that the app is not verified: choose Advanced, then continue to the app.</li>
+<li>Tick every permission and continue.</li>
+</ol>
+<form method="post"><p class="actions"><button class="button primary">Connect your channel</button></p></form>
+${WITHDRAW}`);
 }
 
 /** The response for an invite link, or null when `request` is not for one. */
@@ -64,10 +67,10 @@ export async function handleInvite(request: Request, deps: ConnectDeps, origin: 
     return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
   }
   if (request.method === "POST" && !fromThisSite(request, origin)) {
-    return guestPage("<p>The form came from another site.</p>", 403);
+    return refused(noReferrer());
   }
   const id = await inviteId(pathname.slice(INVITE_PATH.length));
-  if ((await deps.once.find(inviteKey(id))) === null) return guestPage(`<p>${escape(UNUSABLE)}</p>`, 410);
+  if ((await deps.once.find(inviteKey(id))) === null) return unusable();
   return request.method === "GET" ? invitePage() : sendToGoogle(deps, PURPOSE_PREFIX + id);
 }
 
@@ -79,17 +82,17 @@ export const isInviteAnswer = (answer: GoogleAnswer) => answer.purpose.startsWit
  */
 export async function finishInvite(deps: ConnectDeps, answer: GoogleAnswer): Promise<Response> {
   if (answer.code === null) {
-    return guestPage(warn("Google gave no access: the sign-in was cancelled. Nothing changed. Open the invite link again to retry."), 400);
+    return guestPage(notice("warn", "Google gave no access: the sign-in was cancelled. Nothing changed. Open the invite link again to retry."), 400);
   }
   const key = inviteKey(answer.purpose.slice(PURPOSE_PREFIX.length));
   const invite = await deps.once.consume(key);
-  if (invite === null) return guestPage(warn(UNUSABLE), 410);
+  if (invite === null) return unusable();
   try {
     const connection = await connectChannel(deps.google, answer.code);
-    return guestPage(notice(`Done: the channel ${connection.channelTitle} is connected. You can close this page.`));
+    return guestPage(`${notice("ok", `The channel ${connection.channelTitle} is connected. You can close this page.`)}${WITHDRAW}`, 200, "Channel connected");
   } catch (error) {
     await deps.once.create(key, invite.value, invite.expiresAt);
-    if (error instanceof GoogleError) return guestPage(`${warn(error.message)}<p>Open the invite link again to retry.</p>`, 400);
+    if (error instanceof GoogleError) return guestPage(`${notice("warn", error.message)}<p>Open the invite link again to retry.</p>`, 400);
     throw error;
   }
 }

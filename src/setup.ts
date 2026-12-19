@@ -1,6 +1,6 @@
 import { answerFromGoogle, CALLBACK_PATH, sendToGoogle, type ConnectDeps, type GoogleAnswer } from "./connect";
 import { connectChannel, disconnectChannel, GoogleError, listConnections, type Connection } from "./google";
-import { escape, formOf, fromThisSite, notAForm, page } from "./html";
+import { escape, formOf, fromThisSite, notAForm, notice, page, refused } from "./html";
 import { createInvite, finishInvite, isInviteAnswer } from "./invite";
 import { signInForm } from "./signin";
 
@@ -21,42 +21,56 @@ export interface SetupDeps extends ConnectDeps {
   origin: string;
 }
 
-const day = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
+const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const day = (seconds: number) => DATE.format(new Date(seconds * 1000));
 const TITLE = "Connect a YouTube channel";
 
 function signInPage(status = 200): Response {
-  return page(TITLE, `<p>Sign in as the server's owner to connect channels.</p>${signInForm()}`, status);
+  return page("Sign in", `<p class="lead">Sign in as the server's owner to connect channels.</p>${signInForm()}`, status);
 }
 
-async function setupPage(deps: SetupDeps, notice = "", status = 200): Promise<Response> {
+/** A colour of its own for each channel, so a row is told apart at a glance. */
+function hue(channelId: string): number {
+  let hash = 0;
+  for (const char of channelId) hash = (hash * 31 + char.charCodeAt(0)) % 360;
+  return hash;
+}
+
+function channelRow(connection: Connection): string {
+  const title = escape(connection.channelTitle);
+  const initial = escape(([...connection.channelTitle][0] ?? "?").toUpperCase());
+  const handle = connection.handle ? `${escape(connection.handle)}, ` : "";
+  return `<li><span class="avatar" style="--hue: ${hue(connection.channelId)}" aria-hidden="true">${initial}</span>
+<span class="channel"><strong>${title}</strong><span>${handle}connected ${day(connection.connectedAt)}</span></span>
+<button form="setup" class="button quiet" name="disconnect" value="${escape(connection.channelId)}" data-confirm="Disconnect ${title}? The assistant loses access to it." aria-label="Disconnect ${title}">Disconnect</button></li>`;
+}
+
+async function setupPage(deps: SetupDeps, top = "", status = 200): Promise<Response> {
   const connections = await listConnections(deps.google);
-  const list = (connection: Connection) =>
-    `<li><strong>${escape(connection.channelTitle)}</strong>${connection.handle ? ` ${escape(connection.handle)}` : ""}, since ${day(connection.connectedAt)} <button form="setup" name="disconnect" value="${escape(connection.channelId)}">Disconnect</button></li>`;
-  const state = connections.length
-    ? `<h2>Connected channels</h2>
-<ul>${connections.map(list).join("")}</ul>
-<p>Connect again to renew a channel whose access stopped working. Disconnect withdraws the server's access at Google and forgets the channel.</p>`
-    : "<p>No channel is connected yet.</p>";
+  const list = connections.length
+    ? `<p class="lead">The AI assistant can read these channels and change them when you ask.</p>
+<ul class="channels">${connections.map(channelRow).join("")}</ul>`
+    : `<p class="lead">Connect a channel so the AI assistant can read it and change it when you ask.</p>
+<p class="empty">No channel is connected yet.</p>`;
   return page(
-    TITLE,
-    `${notice}
-<p>The channel's owner has to sign in: YouTube gives analytics to the owner only. The server gets access to read channel and video details and analytics, revenue included, and to change the channel when the AI assistant is asked to: edit videos and playlists, reply to and moderate comments.</p>
-<form method="post" id="setup"><p><button name="connect" value="1">Sign in with Google and connect a channel</button></p>
-<p>Or send the channel's owner a link to connect it from their own browser: <button name="invite" value="1">Create an invite link</button></p></form>
-${state}`,
+    "Channels",
+    `${top}${list}
+<form method="post" id="setup"></form>
+<p class="actions"><button form="setup" class="button primary" name="connect" value="1">Connect a channel</button></p>
+<p class="small">Sign in with the Google account that owns the channel and tick every permission: YouTube gives analytics only to a channel's owner. Connect a channel again to renew its access.</p>
+<h2>Invite a channel's owner</h2>
+<p>Send a one-time link to someone who owns a channel. They connect it from their own browser, without signing in here.</p>
+<p class="actions"><button form="setup" class="button secondary" name="invite" value="1">Create an invite link</button></p>`,
     status,
   );
 }
 
-const done = (message: string) => `<p><strong>${escape(message)}</strong></p>`;
-const warn = (message: string) => `<p class="warn"><strong>${escape(message)}</strong></p>`;
-
 async function disconnect(deps: SetupDeps, channelId: string): Promise<Response> {
   try {
     const channel = await disconnectChannel(deps.google, channelId);
-    return setupPage(deps, done(`Done: the channel ${channel.channelTitle} is disconnected.`));
+    return setupPage(deps, notice("ok", `The channel ${channel.channelTitle} is disconnected.`));
   } catch (error) {
-    if (error instanceof GoogleError) return setupPage(deps, warn(error.message), 400);
+    if (error instanceof GoogleError) return setupPage(deps, notice("warn", error.message), 400);
     throw error;
   }
 }
@@ -66,8 +80,11 @@ async function invite(deps: SetupDeps): Promise<Response> {
   const until = `${expiresAt.toISOString().slice(0, 16).replace("T", " ")} UTC`;
   return setupPage(
     deps,
-    `<p><label>Invite link <input readonly size="40" value="${escape(url)}"></label></p>
-<p>Send it to the channel's owner. It connects one channel and works until ${until}. Anyone who has the link can use it.</p>`,
+    `<div class="notice ok" role="status">
+<p>Invite link created. Send it to the channel's owner.</p>
+<div class="link"><input id="invite-link" readonly value="${escape(url)}" aria-label="Invite link"><button type="button" class="button secondary" data-copy="invite-link" hidden>Copy</button></div>
+<p class="small">It connects one channel and works until ${until}. Anyone who has the link can use it.</p>
+</div>`,
   );
 }
 
@@ -83,15 +100,15 @@ async function begin(request: Request, deps: SetupDeps): Promise<Response> {
 const EXPIRED = "This sign-in expired or was started in another browser. Start again.";
 
 async function finish(deps: SetupDeps, answer: GoogleAnswer | null): Promise<Response> {
-  if (answer === null) return setupPage(deps, warn(EXPIRED), 400);
+  if (answer === null) return setupPage(deps, notice("warn", EXPIRED), 400);
   if (answer.code === null) {
-    return setupPage(deps, warn("Google gave no access: the sign-in was cancelled. Nothing changed."), 400);
+    return setupPage(deps, notice("warn", "Google gave no access: the sign-in was cancelled. Nothing changed."), 400);
   }
   try {
     const connection = await connectChannel(deps.google, answer.code);
-    return setupPage(deps, done(`Done: the channel ${connection.channelTitle} is connected.`));
+    return setupPage(deps, notice("ok", `The channel ${connection.channelTitle} is connected.`));
   } catch (error) {
-    if (error instanceof GoogleError) return setupPage(deps, warn(error.message), 400);
+    if (error instanceof GoogleError) return setupPage(deps, notice("warn", error.message), 400);
     throw error;
   }
 }
@@ -105,14 +122,14 @@ export async function handleSetup(request: Request, deps: SetupDeps): Promise<Re
     return new Response("Method not allowed", { status: 405, headers: { Allow: method.join(", ") } });
   }
   if (request.method === "POST" && !fromThisSite(request, deps.origin)) {
-    return page("Refused", "<p>The form came from another site.</p>", 403);
+    return refused();
   }
   if (pathname === CALLBACK_PATH) {
     const answer = await answerFromGoogle(request, deps);
     // An invited channel owner comes back here too, in their own browser, not signed in.
     if (answer !== null && isInviteAnswer(answer)) return finishInvite(deps, answer);
     if (!(await deps.isOwner(request))) {
-      return answer === null ? page(TITLE, `<p class="warn"><strong>${escape(EXPIRED)}</strong></p>`, 400) : signInPage(403);
+      return answer === null ? page(TITLE, notice("warn", EXPIRED), 400) : signInPage(403);
     }
     return finish(deps, answer);
   }
