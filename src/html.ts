@@ -171,7 +171,7 @@ export const notice = (kind: "ok" | "warn", message: string) =>
 /** What an AI assistant can do with a connected channel, the same words wherever access is asked or explained. */
 export const ACCESS = `<div class="access">
 <div><h3>Read</h3><p>Channel and video details, analytics and revenue, bulk reports.</p></div>
-<div><h3>Change</h3><p>Edit videos, playlists and channel details. Reply to and moderate comments.</p></div>
+<div><h3>Change</h3><p>Upload and edit videos, thumbnails and captions. Edit playlists and channel details. Reply to and moderate comments.</p></div>
 </div>`;
 
 /** A redirect that carries the cookies a Better Auth call set. */

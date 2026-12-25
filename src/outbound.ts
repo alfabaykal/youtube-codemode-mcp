@@ -4,6 +4,10 @@
  */
 export const outbound: typeof fetch = (input, init) => fetch(input, init);
 
+/** HTTPS to a host name: not to an IP address in brackets (IPv6) or four numbers (IPv4). */
+export const isPublicHttps = (url: URL): boolean =>
+  url.protocol === "https:" && !url.hostname.startsWith("[") && !/^[\d.]+$/.test(url.hostname);
+
 /**
  * Fetches a client's metadata document (CIMD) or the keys it names, on Workers.
  *
@@ -18,9 +22,7 @@ export async function fetchClientMetadataResource(
   init?: RequestInit,
 ): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : input);
-  // An IP address in brackets (IPv6) or four numbers (IPv4).
-  const isAddress = url.hostname.startsWith("[") || /^[\d.]+$/.test(url.hostname);
-  if (url.protocol !== "https:" || isAddress) {
+  if (!isPublicHttps(url)) {
     throw new TypeError(`Refused to fetch ${url.origin}: only HTTPS to a host name is allowed.`);
   }
   return outbound(input, { ...init, redirect: "manual" });

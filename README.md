@@ -1,14 +1,13 @@
 # youtube-codemode-mcp
 
-The whole YouTube API in three MCP tools. Claude writes code against your channel's data instead of picking from a fixed menu of tools: it finds the methods it needs, then calls, pages, joins and sums them in one go.
+The whole YouTube API in two MCP tools. Claude writes code against your channel's data instead of picking from a fixed menu of tools: it finds the methods it needs, then calls, pages, joins and sums them in one go.
 
-A remote MCP server for Cloudflare Workers in the Code Mode style. You deploy it to your own Cloudflare account and connect it to your own channels: one or several. It reads channel and video details, analytics, revenue and bulk reports, and changes the channel when asked: edits videos and playlists, replies to and moderates comments.
+A remote MCP server for Cloudflare Workers in the Code Mode style. You deploy it to your own Cloudflare account and connect it to your own channels: one or several. It reads channel and video details, analytics, revenue and bulk reports, and changes the channel when asked: uploads and edits videos, thumbnails and captions, edits playlists and channel details, replies to and moderates comments, runs live streams.
 
-The server has the two tools of Cloudflare's own MCP server, and a third for writes:
+The server has the two tools of Cloudflare's own MCP server:
 
 - `search`: Claude writes JavaScript that finds methods in the YouTube API description;
-- `execute`: Claude writes JavaScript that calls the methods that read (GET) and returns the result;
-- `change`: the same, for the methods that change a channel (POST, PUT, PATCH, DELETE).
+- `execute`: Claude writes JavaScript that calls those methods, to read or to change a channel, and returns the result.
 
 The API description comes from Google's Discovery documents (YouTube Data v3, YouTube Analytics v2, YouTube Reporting v1) and is refreshed once a day. When YouTube adds a method or a parameter, `search` shows it without a new release of this server.
 
@@ -16,7 +15,7 @@ Everything runs in one Cloudflare Worker with one D1 database: the MCP endpoint 
 
 ## How access works
 
-- **Reads and writes are separate tools.** `search` and `execute` only read and are marked read-only; `change` is marked as a tool that changes data, so Claude can ask you before each call. The server asks Google for five scopes: `youtube.readonly`, `yt-analytics.readonly`, `yt-analytics-monetary.readonly`, `youtube.force-ssl` (edit videos and playlists, reply to and moderate comments) and `youtube.channel-memberships.creator` (list the channel's members). It sends requests only to the three YouTube APIs, and cannot yet upload files such as videos or thumbnails.
+- **`execute` can change a channel.** One tool reads and writes, so it is marked as a tool that changes data and Claude can ask you before each call. If you choose "Always allow" for it in Claude, Claude changes the channel without asking. The server asks Google for five scopes: `youtube.readonly`, `yt-analytics.readonly`, `yt-analytics-monetary.readonly`, `youtube.force-ssl` (upload and edit videos, edit playlists, reply to and moderate comments) and `youtube.channel-memberships.creator` (list the channel's members). It sends requests only to the three YouTube APIs, and downloads a file to upload from the link Claude gives.
 - **One owner.** The server belongs to the Google account in `OWNER_EMAIL`. Only that account can sign in, connect Claude and manage channels, and only once Google has verified its address. Anyone else is turned away before an account is created for them.
 - **Each channel is connected by its owner.** YouTube gives analytics to the channel's owner only; manager permissions from YouTube Studio do not apply to the API. On `/setup` the server's owner starts a connection and the channel's owner picks their Google account at Google, or the server's owner sends them an invite link to do it in their own browser. Every channel connected there stays connected; Claude picks one per request and reads the first connected when it names none. Public details of any channel (channels, videos, playlists, comments) can be read without connecting it.
 - **Claude connects through OAuth.** Adding the connector opens this server's sign-in page. The owner signs in with Google and allows the client on a page that names it. Claude gets a token for this server's `/mcp` only and renews it with a refresh token. A client registers itself (dynamic client registration) or is known by its metadata document (Client ID Metadata Document).
@@ -25,11 +24,21 @@ Everything runs in one Cloudflare Worker with one D1 database: the MCP endpoint 
 
 To switch everything off, remove the app under [third-party access](https://myaccount.google.com/connections) in the owner's Google account. You can also remove the connector in Claude's settings.
 
+## Uploading files
+
+Claude passes a file to YouTube by link: a video, a thumbnail, captions, a channel banner, a watermark or a playlist image. The link has to download the file itself over https, without a sign-in or a confirmation page, and its server has to say how large the file is. Captions can also be sent as text that Claude wrote, such as a translation.
+
+The file streams from its link to YouTube without being stored on the way. When the connection breaks, the server asks YouTube how much arrived and sends the rest, if the file's server can continue from the middle.
+
+## What the API does not offer
+
+YouTube has no API for some things in YouTube Studio, so this server can't do them: end screens and cards, community posts, the channel's name and profile picture, monetization settings.
+
 ## Limits
 
-- One `execute` or `change` call sends at most 10 requests to YouTube.
+- One `execute` call sends at most 10 requests to YouTube.
 - One YouTube response may be up to 2 MB, and a tool result is cut after 24,000 characters. In both cases Claude is told to ask for less.
-- The YouTube Data API quota is 10,000 units a day by default. A read costs 1 unit, most writes 50, uploading or updating captions 400 to 450 ([quota costs](https://developers.google.com/youtube/data/determine_quota_cost)).
+- The YouTube Data API quota is 10,000 units a day by default. Most reads cost 1 unit, most writes 50, uploading captions 400. Searches and video uploads are counted apart, 100 of each a day ([quota costs](https://developers.google.com/youtube/v3/determine_quota_cost)).
 
 ### CPU limit on the free Workers plan
 

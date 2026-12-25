@@ -1,60 +1,15 @@
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { createMcpHandler } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
-import { loadSpec } from "../src/discovery";
-import { buildServer, MAX_RESULT_CHARS, type ToolDeps } from "../src/mcp";
-import { apiRequest, connectChannel, listConnections, MAX_RESPONSE_BYTES } from "../src/google";
-import { MAX_REQUESTS_PER_CALL } from "../src/mcp";
-import { FakeGoogle, googleDeps, ManualClock, memoryCache, memoryChannels, ownerAccount, SECOND_CHANNEL } from "./fakes";
-
-async function setup() {
-  const google = new FakeGoogle();
-  const clock = new ManualClock(1_800_000_000);
-  const discovery = { cache: memoryCache(), fetch: google.fetch, now: clock.now };
-  const googleAccess = googleDeps(memoryChannels(), google, clock);
-  const deps: ToolDeps = {
-    loadSpec: () => loadSpec(discovery),
-    connections: () => listConnections(googleAccess),
-    request: (connections, request, access) => apiRequest(googleAccess, connections, request, access),
-  };
-  const account = ownerAccount();
-  const secondAccount = ownerAccount({ channels: [SECOND_CHANNEL] });
-  /** The owner signs in at /setup. */
-  const connect = () => connectChannel(googleAccess, google.signIn(account));
-  /** Another channel's owner signs in at /setup later. */
-  const connectSecond = () => {
-    clock.advance(60);
-    return connectChannel(googleAccess, google.signIn(secondAccount));
-  };
-  const handler = createMcpHandler(() => buildServer(deps));
-  const client = new Client({ name: "test", version: "1.0.0" });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL("http://localhost/mcp"), {
-      fetch: (url, init) => {
-        // A Request built in code has no Host header; Cloudflare's edge always sets one.
-        const request = new Request(url, init);
-        request.headers.set("Host", "localhost");
-        return handler.fetch(request);
-      },
-    }),
-  );
-  const call = async (name: string, args: Record<string, unknown>) => {
-    const result = await client.callTool({ name, arguments: args });
-    const text = (result.content as { type: string; text: string }[])[0]!.text;
-    return { isError: result.isError === true, text, json: () => JSON.parse(text) };
-  };
-  const execute = (code: string) => call("execute", { code });
-  const change = (code: string) => call("change", { code });
-  return { google, clock, client, call, execute, change, connect, connectSecond, account, secondAccount };
-}
+import { MAX_RESPONSE_BYTES } from "../src/google";
+import { MAX_REQUESTS_PER_CALL, MAX_RESULT_CHARS } from "../src/mcp";
+import { setup } from "./client";
 
 describe("search", () => {
-  it("is listed beside execute, both read-only, and change, which is not", async () => {
+  it("is listed beside execute; only search is read-only", async () => {
     const { client } = await setup();
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toEqual(["search", "execute", "change"]);
-    expect(tools.map((tool) => tool.annotations?.readOnlyHint)).toEqual([true, true, false]);
-    expect(tools[2]!.annotations?.destructiveHint).toBe(true);
+    expect(tools.map((tool) => tool.name)).toEqual(["search", "execute"]);
+    expect(tools.map((tool) => tool.annotations?.readOnlyHint)).toEqual([true, false]);
+    expect(tools[1]!.annotations?.destructiveHint).toBe(true);
   });
 
   it("runs the code over the API description", async () => {
@@ -111,12 +66,12 @@ describe("search", () => {
   });
 });
 
-describe("change", () => {
+describe("execute: requests that change a channel", () => {
   it("sends a write as the channel owner, with a JSON body, and returns Google's answer", async () => {
-    const { google, change, connect } = await setup();
+    const { google, execute, connect } = await setup();
     await connect();
     google.api = () => Response.json({ id: "comment-1" });
-    const result = await change(`async () => youtube.request({
+    const result = await execute(`async () => youtube.request({
       api: "youtube", method: "post", path: "youtube/v3/comments", query: { part: "snippet" },
       body: { snippet: { parentId: "parent-1", textOriginal: "Thank you!" } },
     })`);
@@ -131,10 +86,10 @@ describe("change", () => {
   });
 
   it("reads and writes in one call", async () => {
-    const { google, change, connect } = await setup();
+    const { google, execute, connect } = await setup();
     await connect();
     google.api = (url) => Response.json({ items: [{ id: url.searchParams.get("id"), snippet: { title: "Old" } }] });
-    const result = await change(`async () => {
+    const result = await execute(`async () => {
       const [video] = (await youtube.request({ api: "youtube", path: "youtube/v3/videos", query: { part: "snippet", id: "v1" } })).items;
       video.snippet.title = "New";
       await youtube.request({ api: "youtube", method: "PUT", path: "youtube/v3/videos", query: { part: "snippet" }, body: video });
@@ -146,40 +101,29 @@ describe("change", () => {
   });
 
   it("gives null for an answer with no body", async () => {
-    const { google, change, connect } = await setup();
+    const { google, execute, connect } = await setup();
     await connect();
     google.api = () => new Response(null, { status: 204 });
-    const result = await change(`async () => youtube.request({ api: "youtube", method: "DELETE", path: "youtube/v3/comments", query: { id: "c1" } })`);
+    const result = await execute(`async () => youtube.request({ api: "youtube", method: "DELETE", path: "youtube/v3/comments", query: { id: "c1" } })`);
     expect(result.isError).toBe(false);
     expect(result.json()).toBeNull();
     expect(google.apiCalls[0]!.method).toBe("DELETE");
   });
 
   it("refuses a method that is not an HTTP method of the API, and a GET with a body", async () => {
-    const { google, change, connect } = await setup();
+    const { google, execute, connect } = await setup();
     await connect();
-    const unknown = await change(`async () => youtube.request({ api: "youtube", method: "CONNECT", path: "youtube/v3/videos" })`);
+    const unknown = await execute(`async () => youtube.request({ api: "youtube", method: "CONNECT", path: "youtube/v3/videos" })`);
     expect(unknown.isError).toBe(true);
     expect(unknown.text).toContain('Unknown method "CONNECT"');
-    const getWithBody = await change(`async () => youtube.request({ api: "youtube", path: "youtube/v3/videos", body: {} })`);
+    const getWithBody = await execute(`async () => youtube.request({ api: "youtube", path: "youtube/v3/videos", body: {} })`);
     expect(getWithBody.isError).toBe(true);
-    expect(getWithBody.text).toContain("A GET request has no body");
+    expect(getWithBody.text).toContain("A GET request has no body and no file");
     expect(google.apiCalls).toEqual([]);
   });
 });
 
 describe("execute", () => {
-  it("sends no write, and points to change", async () => {
-    const { google, execute, connect } = await setup();
-    await connect();
-    for (const method of ["POST", "PUT", "PATCH", "DELETE", "delete"]) {
-      const result = await execute(`async () => youtube.request({ api: "youtube", method: "${method}", path: "youtube/v3/videos", body: {} })`);
-      expect(result.isError).toBe(true);
-      expect(result.text).toContain("execute only reads");
-    }
-    expect(google.apiCalls).toEqual([]);
-  });
-
   it("sends the request to Google as the channel owner and returns the answer", async () => {
     const { google, execute, connect } = await setup();
     await connect();
@@ -245,6 +189,16 @@ describe("execute", () => {
       return csv.split("\\n")[1];
     }`);
     expect(result.json()).toBe("2026-12-01,7");
+  });
+
+  it("downloads a report by its full downloadUrl", async () => {
+    const { google, execute, connect } = await setup();
+    await connect();
+    google.api = () => new Response("date,views\n", { headers: { "content-type": "text/csv" } });
+    const downloadUrl = "https://youtubereporting.googleapis.com/v1/media/CHANNEL/UC-owner/jobs/j1/reports/r1?alt=media";
+    const result = await execute(`async () => youtube.request({ api: "youtubeReporting", path: "${downloadUrl}" })`);
+    expect(result.json()).toBe("date,views\n");
+    expect(google.apiCalls[0]!.url.href).toBe(downloadUrl);
   });
 
   it("lets the code handle an error from Google, with its status and body", async () => {

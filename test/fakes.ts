@@ -45,6 +45,7 @@ export function googleDeps(channels: ChannelStore, google: FakeGoogle, clock: Ma
   return {
     channels,
     fetch: google.fetch,
+    wait: clock.wait,
     now: clock.now,
     clientId: "test-client-id",
     clientSecret: "test-client-secret",
@@ -59,6 +60,12 @@ export class ManualClock {
   advance(seconds: number) {
     this.seconds += seconds;
   }
+  /** The pauses the code asked for, in milliseconds. They pass at once. */
+  waits: number[] = [];
+  wait = async (milliseconds: number) => {
+    this.waits.push(milliseconds);
+    this.advance(milliseconds / 1000);
+  };
 }
 
 /** A small Discovery document with one GET and one POST method. */
@@ -165,9 +172,34 @@ interface ApiCall {
   body: string | undefined;
 }
 
+/** A resumable upload session, as Google keeps it. */
+interface UploadSession {
+  /** The request that opened the session. */
+  call: ApiCall;
+  declaredLength: string | null;
+  declaredType: string | null;
+  received: Uint8Array;
+}
+
+/** What goes wrong with one PUT of file bytes: Google keeps the first `keep` of them, then answers `status` or drops the connection. */
+interface UploadFault {
+  keep: number;
+  status?: number;
+}
+
+const concat = (a: Uint8Array, b: Uint8Array) => new Uint8Array([...a, ...b]);
+
 /** Stands in for Google: Discovery documents, the OAuth endpoints and the YouTube APIs. */
 export class FakeGoogle {
   requests: string[] = [];
+  /** Servers of files on other hosts, by link. */
+  files = new Map<string, (request: Request) => Response>();
+  fileRequests: Request[] = [];
+  uploads: UploadSession[] = [];
+  /** Applied to the PUTs of file bytes in turn; the ones after them go well. */
+  uploadFaults: UploadFault[] = [];
+  /** Google answers with `api` instead of opening an upload session. */
+  refuseUploads = false;
   down = false;
   extraGetMethod: string | undefined;
 
@@ -213,10 +245,36 @@ export class FakeGoogle {
     });
   }
 
+  /** A PUT to an upload session: file bytes, or a question how many arrived. */
+  private async receive(upload: UploadSession, request: Request): Promise<Response> {
+    const total = Number(upload.declaredLength);
+    const range = request.headers.get("content-range") ?? `bytes 0-${total - 1}/${total}`;
+    const answer = () => {
+      const count = upload.received.byteLength;
+      if (count === total) return this.api(upload.call.url);
+      return new Response(null, { status: 308, headers: count > 0 ? { range: `bytes=0-${count - 1}` } : {} });
+    };
+    if (range === `bytes */${total}`) return answer();
+    if (range !== `bytes ${upload.received.byteLength}-${total - 1}/${total}`) {
+      return new Response(`unexpected Content-Range: ${range}`, { status: 400 });
+    }
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    const fault = this.uploadFaults.shift();
+    upload.received = concat(upload.received, bytes.subarray(0, fault?.keep));
+    if (!fault) return answer();
+    if (fault.status) return new Response("try later", { status: fault.status });
+    throw new TypeError("connection lost");
+  }
+
   fetch: typeof fetch = async (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
     this.requests.push(request.url);
+    const file = this.files.get(request.url);
+    if (file) {
+      this.fileRequests.push(request);
+      return file(request);
+    }
     if (this.down) return new Response("unavailable", { status: 503 });
 
     const discovery = Object.entries(APIS).find(([, apiUrl]) => apiUrl === request.url)?.[0];
@@ -262,8 +320,22 @@ export class FakeGoogle {
         items: account.channels.map(({ id, title, customUrl }) => ({ id, snippet: { title, customUrl } })),
       });
     }
+    const session = url.searchParams.get("upload_id");
+    if (session) return this.receive(this.uploads[Number(session)]!, request);
     const body = request.method === "GET" ? undefined : await request.text();
-    this.apiCalls.push({ method: request.method, url, account, contentType: request.headers.get("content-type"), body });
+    const call = { method: request.method, url, account, contentType: request.headers.get("content-type"), body };
+    this.apiCalls.push(call);
+    if (url.searchParams.get("uploadType") === "resumable" && !this.refuseUploads) {
+      const location = new URL(url);
+      location.searchParams.set("upload_id", String(this.uploads.length));
+      this.uploads.push({
+        call,
+        declaredLength: request.headers.get("x-upload-content-length"),
+        declaredType: request.headers.get("x-upload-content-type"),
+        received: new Uint8Array(),
+      });
+      return new Response(null, { status: 200, headers: { location: location.href } });
+    }
     return this.api(url);
   };
 }

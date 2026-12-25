@@ -102,7 +102,7 @@ describe("invite links", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
     const html = await response.text();
-    expect(html).toContain("Edit videos, playlists and channel details");
+    expect(html).toContain("Upload and edit videos, thumbnails and captions");
     expect(html).toContain("Connect your channel");
   });
 

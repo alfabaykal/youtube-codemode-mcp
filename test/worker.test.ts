@@ -231,7 +231,7 @@ describe("connecting an MCP client", () => {
     expect(tokens.access_token).toBeTruthy();
     const client = await mcpClient(tokens.access_token!);
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toEqual(["search", "execute", "change"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["search", "execute"]);
   });
 
   it("gives the client a refresh token that renews its access", async () => {
@@ -245,7 +245,7 @@ describe("connecting an MCP client", () => {
     }, address);
     expect(renewed.access_token).toBeTruthy();
     const { tools } = await (await mcpClient(renewed.access_token!)).listTools();
-    expect(tools).toHaveLength(3);
+    expect(tools).toHaveLength(2);
   });
 
   it("gives a refresh token to a client that names no scope", async () => {

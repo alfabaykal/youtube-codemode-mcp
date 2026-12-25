@@ -1,5 +1,6 @@
 import type { ApiName } from "./discovery";
 import type { ChannelStore } from "./store";
+import { openFile, sendFile, UPLOAD_TYPE, type UploadDeps, type UploadFile } from "./upload";
 
 /**
  * Google on behalf of channel owners: the one-time sign-in per channel, the
@@ -10,7 +11,7 @@ export const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/youtube.readonly",
   "https://www.googleapis.com/auth/yt-analytics.readonly",
   "https://www.googleapis.com/auth/yt-analytics-monetary.readonly",
-  // Writes: edit videos and playlists, reply to and moderate comments.
+  // Writes: upload and edit videos, edit playlists, reply to and moderate comments.
   "https://www.googleapis.com/auth/youtube.force-ssl",
   // Lists the channel's members and membership levels.
   "https://www.googleapis.com/auth/youtube.channel-memberships.creator",
@@ -35,9 +36,8 @@ export const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 /** A failure the caller can act on. Its message is shown to the person or the model. */
 export class GoogleError extends Error {}
 
-export interface GoogleDeps {
+export interface GoogleDeps extends UploadDeps {
   channels: ChannelStore;
-  fetch: typeof fetch;
   /** Current time, Unix seconds. */
   now: () => number;
   clientId: string;
@@ -314,31 +314,32 @@ export interface ApiRequest {
   api: ApiName;
   /** The method's httpMethod in the Discovery document. GET when missing. */
   method?: string;
-  /** Relative to the API root, as `path` in the Discovery document: "youtube/v3/videos". */
+  /**
+   * Relative to the API root, as `path` in the Discovery document: "youtube/v3/videos".
+   * A full URL on that root works too, such as a report's downloadUrl.
+   */
   path: string;
   query?: Record<string, QueryValue>;
   /** The request body, sent as JSON. */
   body?: unknown;
+  /** The file for a method with mediaUpload in the Discovery document. */
+  file?: UploadFile;
   /** Id or @handle of a connected channel to send the request as; the first connected when missing. */
   channel?: string;
 }
 
-/** What a tool may send: `read` sends GET only; `write` also changes the channel. */
-export type Access = "read" | "write";
-
 const WRITE_METHODS = ["POST", "PUT", "PATCH", "DELETE"];
 
-function httpMethod(request: ApiRequest, access: Access): string {
+function httpMethod(request: ApiRequest): string {
   const method = request.method === undefined ? "GET" : String(request.method).toUpperCase();
   if (method === "GET") {
-    if (request.body !== undefined) throw new GoogleError("A GET request has no body.");
+    if (request.body !== undefined || request.file !== undefined) {
+      throw new GoogleError("A GET request has no body and no file.");
+    }
     return method;
   }
   if (!WRITE_METHODS.includes(method)) {
     throw new GoogleError(`Unknown method "${request.method}". Use GET, ${WRITE_METHODS.join(", ")}.`);
-  }
-  if (access === "read") {
-    throw new GoogleError(`execute only reads: send ${method} requests with the change tool.`);
   }
   return method;
 }
@@ -390,39 +391,57 @@ async function readCapped(response: Response): Promise<string> {
  * Sends a request to one of the YouTube APIs as the owner of the chosen
  * connected channel and returns the body as JSON text; a body that is not JSON
  * (a CSV report, captions) comes back as a JSON string, and an empty one as
- * null. With `read` access only GET goes out.
+ * null. A request with a file goes to the method's upload address: first the
+ * JSON body, which opens an upload session, then the file.
  */
 export async function apiRequest(
   deps: GoogleDeps,
   connections: Connection[],
   request: ApiRequest,
-  access: Access,
 ): Promise<string> {
-  const method = httpMethod(request, access);
+  const method = httpMethod(request);
   const url = requestUrl(request);
   const channel = chooseChannel(deps, connections, request.channel);
   const body = request.body === undefined ? undefined : JSON.stringify(request.body);
+  const file = request.file === undefined ? undefined : await openFile(deps, request.file);
+  if (file) {
+    // The upload addresses Discovery gives are accepted in place of the method's path.
+    url.pathname = url.pathname.replace(/^(\/resumable)?(\/upload)?\//, "/upload/");
+    url.searchParams.set("uploadType", "resumable");
+  }
+  const authorization = async (fresh: boolean) => `Bearer ${await accessToken(deps, channel, { fresh })}`;
   const send = async (fresh: boolean) =>
     deps.fetch(url, {
       method,
       headers: {
-        authorization: `Bearer ${await accessToken(deps, channel, { fresh })}`,
+        authorization: await authorization(fresh),
         ...(body === undefined ? {} : { "content-type": "application/json" }),
+        ...(file ? { "x-upload-content-length": String(file.size), "x-upload-content-type": UPLOAD_TYPE } : {}),
       },
       body,
     });
-  let response = await send(false);
-  if (response.status === 401) {
-    // The cached token was revoked before its expiry; a new one settles whether access is gone.
-    // Google rejected the request before acting on it, so sending a write again is safe.
-    await response.body?.cancel();
-    response = await send(true);
+  try {
+    let response = await send(false);
+    if (response.status === 401) {
+      // The cached token was revoked before its expiry; a new one settles whether access is gone.
+      // Google rejected the request before acting on it, so sending a write again is safe.
+      await response.body?.cancel();
+      response = await send(true);
+    }
+    if (file && response.ok) {
+      const session = response.headers.get("location");
+      await response.body?.cancel();
+      if (!session) throw new Error("Google opened no upload session: its answer has no Location header.");
+      response = await sendFile(deps, session, () => authorization(false), file);
+    }
+    const text = await readCapped(response);
+    if (!response.ok) {
+      throw new GoogleError(`YouTube API error: HTTP ${response.status}: ${text.slice(0, 2000)}`);
+    }
+    if (text === "") return "null";
+    const isJson = (response.headers.get("content-type") ?? "").includes("json");
+    return isJson ? text : JSON.stringify(text);
+  } finally {
+    await file?.close();
   }
-  const text = await readCapped(response);
-  if (!response.ok) {
-    throw new GoogleError(`YouTube API error: HTTP ${response.status}: ${text.slice(0, 2000)}`);
-  }
-  if (text === "") return "null";
-  const isJson = (response.headers.get("content-type") ?? "").includes("json");
-  return isJson ? text : JSON.stringify(text);
 }

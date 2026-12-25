@@ -71,6 +71,7 @@ function appFor(origin: string, env: Env) {
     const google: GoogleDeps = {
       channels: channelStore(context.adapter),
       fetch: outbound,
+      wait: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
       now,
       clientId: env.GOOGLE_CLIENT_ID,
       clientSecret: env.GOOGLE_CLIENT_SECRET,
@@ -90,7 +91,7 @@ function appFor(origin: string, env: Env) {
     return buildServer({
       loadSpec: () => loadSpec({ cache, fetch: outbound, now }),
       connections: () => listConnections(google),
-      request: (connections, request, access) => apiRequest(google, connections, request, access),
+      request: (connections, request) => apiRequest(google, connections, request),
     });
   });
   const mcpEndpoint = requireMcpAuth(

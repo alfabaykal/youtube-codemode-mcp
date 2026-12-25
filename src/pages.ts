@@ -20,8 +20,7 @@ ${ACCESS}
 <h2>Tools</h2>
 <dl class="facts">
 <dt><code>search</code></dt><dd>Finds methods in the description of the YouTube Data, Analytics and Reporting APIs.</dd>
-<dt><code>execute</code></dt><dd>Sends read requests to those APIs on behalf of the channel's owner.</dd>
-<dt><code>change</code></dt><dd>Sends requests that change a channel. It is marked as a tool that changes data, so the assistant can ask you before each call.</dd>
+<dt><code>execute</code></dt><dd>Calls those methods on behalf of the channel's owner, to read or to change the channel. It is marked as a tool that changes data, so the assistant can ask you before each call.</dd>
 </dl>
 <h2>Who can use it</h2>
 <p>The person who deployed this server, for their own channels. They sign in with Google and connect channels, or send another channel's owner a one-time invite link to connect theirs. Nobody else can sign in.</p>
@@ -35,10 +34,10 @@ function privacy(): Response {
     `<p>This policy covers this deployment of youtube-codemode-mcp, a server run by the person who deployed it on their own Cloudflare account. It uses YouTube API Services. By connecting a channel you agree to the <a href="${YOUTUBE_TERMS_URL}">YouTube Terms of Service</a>, and Google handles your data under the <a href="${GOOGLE_PRIVACY_URL}">Google Privacy Policy</a>.</p>
 
 <h2>What the server accesses</h2>
-<p>With the permission of each connected channel's owner, the server reads that channel's data from the YouTube Data, YouTube Analytics and YouTube Reporting APIs: channel and video details, analytics reports, revenue reports, bulk reports and the channel's members. With the same permission it can change the channel: edit videos, playlists and channel details, reply to and moderate comments, create bulk report jobs.</p>
+<p>With the permission of each connected channel's owner, the server reads that channel's data from the YouTube Data, YouTube Analytics and YouTube Reporting APIs: channel and video details, analytics reports, revenue reports, bulk reports and the channel's members. With the same permission it can change the channel in every way those APIs allow: upload, edit and delete videos, thumbnails and captions, edit playlists and channel details, reply to and moderate comments, run live streams, create bulk report jobs.</p>
 
 <h2>When it reads or changes data</h2>
-<p>Only when an AI assistant asks for it, and only an assistant the deployer allowed after signing in with their Google account. Each answer goes to that assistant and is not kept on the server.</p>
+<p>Only when an AI assistant asks for it, and only an assistant the deployer allowed after signing in with their Google account. Each answer goes to that assistant and is not kept on the server. To upload a file, the server downloads it from the link the assistant gives, passes it on to YouTube and keeps no copy.</p>
 
 <h2>What the server stores</h2>
 <p>Everything below is kept in the deployer's Cloudflare D1 database.</p>
