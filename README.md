@@ -42,7 +42,7 @@ YouTube has no API for some things in YouTube Studio, so this server can't do th
 
 ### CPU limit on the free Workers plan
 
-The server runs on the free Workers plan, which documents 10 ms of CPU time per request. Measured on a deployed prototype, `search` takes about 23 ms (up to 47 ms in 90% of calls), and `execute` with five requests about 10 ms. That `search` read a description of the GET methods only, about 400 KB; the description now holds every method and is about 540 KB, so `search` takes longer than measured. The requests pass because Cloudflare tolerates short overruns. That tolerance is not documented: after a burst of heavy requests the Worker gets error 1102 at 10–20 ms for a while.
+The server runs on the free Workers plan, which documents 10 ms of CPU time per request. It uses more: in December 2026 one `execute` call on a deployed server took 77 to 149 ms, a video upload among them, and one `search` call 131 ms. These requests passed because Cloudflare tolerates short overruns. That tolerance is not documented: after a burst of heavy requests a Worker can get error 1102 for a while.
 
 If error 1102 gets in the way, the Workers Paid plan removes the problem (30 seconds of CPU). On that plan the sandbox is better replaced with Dynamic Workers, which Cloudflare's own server uses. All sandbox code is in `src/sandbox.ts`; the rest of the server does not depend on QuickJS.
 
