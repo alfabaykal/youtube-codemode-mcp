@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { GOOGLE_SCOPES, listConnections } from "../src/google";
-import { handleSetup, type SetupDeps } from "../src/setup";
+import { GOOGLE_SCOPES, listConnections } from "../src/google.ts";
+import { handleSetup, type SetupDeps } from "../src/setup.ts";
 import {
   FakeGoogle,
   googleDeps,
@@ -10,7 +10,7 @@ import {
   ownerAccount,
   SECOND_CHANNEL,
   type FakeAccount,
-} from "./fakes";
+} from "./fakes.ts";
 
 const ORIGIN = "https://example.com";
 

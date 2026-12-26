@@ -1,6 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
-import { createAuth } from "../src/auth";
+import { createAuth } from "../src/auth.ts";
+import { openDatabase } from "../src/node/database.ts";
 
 /**
  * The configuration the Better Auth CLI reads to write the next migration
@@ -9,15 +8,9 @@ import { createAuth } from "../src/auth";
  * and columns that are still missing.
  */
 
-const database = new DatabaseSync(":memory:");
-const directory = new URL("../migrations/", import.meta.url).pathname;
-for (const file of readdirSync(directory).filter((name) => name.endsWith(".sql")).sort()) {
-  database.exec(readFileSync(`${directory}${file}`, "utf8"));
-}
-
 export const auth = createAuth({
   origin: "https://example.com",
-  database,
+  database: openDatabase(":memory:"),
   secret: "schema-generation-only-0123456789abcdef",
   ownerEmail: "owner@example.com",
   googleClientId: "unused",

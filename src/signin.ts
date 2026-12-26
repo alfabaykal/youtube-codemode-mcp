@@ -1,7 +1,7 @@
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { isAPIError } from "better-auth/api";
-import { CONSENT_PATH, ERROR_PATH, SIGN_IN_PATH, type Auth } from "./auth";
-import { ACCESS, escape, formOf, fromThisSite, notAForm, notice, page, redirect, refused } from "./html";
+import { CONSENT_PATH, ERROR_PATH, SIGN_IN_PATH, type Auth } from "./auth.ts";
+import { ACCESS, escape, formOf, fromThisSite, notAForm, notice, page, redirect, refused } from "./html.ts";
 
 /**
  * The pages of a sign-in: "Sign in with Google", the owner's consent when an

@@ -1,18 +1,19 @@
-import { env } from "cloudflare:workers";
+import { database } from "#host";
 import { describe, expect, it } from "vitest";
-import { createAuth } from "../src/auth";
-import { cacheStore, channelStore, onceStore, type ChannelRecord } from "../src/store";
+import { createAuth } from "../src/auth.ts";
+import { cacheStore, channelStore, onceStore, type ChannelRecord } from "../src/store.ts";
+import { TEST_SETTINGS } from "./settings.ts";
 
 // The stores on the real schema, through Better Auth's database adapter, as the server uses them.
 // Tests in this file share one database, so each works on rows of its own.
 
 const context = createAuth({
   origin: "https://example.com",
-  database: env.DB,
-  secret: env.AUTH_SECRET,
-  ownerEmail: env.OWNER_EMAIL,
-  googleClientId: env.GOOGLE_CLIENT_ID,
-  googleClientSecret: env.GOOGLE_CLIENT_SECRET,
+  database,
+  secret: TEST_SETTINGS.AUTH_SECRET,
+  ownerEmail: TEST_SETTINGS.OWNER_EMAIL,
+  googleClientId: TEST_SETTINGS.GOOGLE_CLIENT_ID,
+  googleClientSecret: TEST_SETTINGS.GOOGLE_CLIENT_SECRET,
   fetchClientMetadataResource: () => {
     throw new Error("No client metadata is fetched here.");
   },

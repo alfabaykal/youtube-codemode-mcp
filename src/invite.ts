@@ -1,6 +1,6 @@
-import { sendToGoogle, type ConnectDeps, type GoogleAnswer } from "./connect";
-import { connectChannel, GoogleError } from "./google";
-import { ACCESS, fromThisSite, GOOGLE_PERMISSIONS_URL, notice, page, refused } from "./html";
+import { sendToGoogle, type ConnectDeps, type GoogleAnswer } from "./connect.ts";
+import { connectChannel, GoogleError } from "./google.ts";
+import { ACCESS, fromThisSite, GOOGLE_PERMISSIONS_URL, notice, page, refused } from "./html.ts";
 
 /**
  * Invite links: the owner sends one to another channel's owner, who opens it

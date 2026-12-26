@@ -1,0 +1,6 @@
+# Only what the image needs, so no secret or local file ends up in it.
+*
+!package.json
+!package-lock.json
+!migrations
+!src

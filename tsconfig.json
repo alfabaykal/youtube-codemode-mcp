@@ -1,15 +1,37 @@
 {
   "compilerOptions": {
     "target": "es2023",
-    "lib": ["es2023"],
+    "lib": [
+      "es2023"
+    ],
     "module": "es2022",
     "moduleResolution": "bundler",
-    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"],
+    "customConditions": [
+      "workerd"
+    ],
+    "types": [
+      "@cloudflare/workers-types",
+      "@cloudflare/vitest-plugin/types"
+    ],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "isolatedModules": true
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "paths": {
+      "#host": [
+        "./test/workers/host.ts"
+      ]
+    }
   },
-  "include": ["src", "test", "scripts", "vitest.config.ts"]
+  "include": [
+    "src",
+    "test"
+  ],
+  "exclude": [
+    "src/node",
+    "test/node"
+  ]
 }

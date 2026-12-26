@@ -1,5 +1,5 @@
-import { authorizationUrl, type GoogleDeps } from "./google";
-import type { OnceStore } from "./store";
+import { authorizationUrl, type GoogleDeps } from "./google.ts";
+import type { OnceStore } from "./store.ts";
 
 /**
  * The trip to Google and back that connects a channel, for the owner's setup

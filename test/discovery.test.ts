@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DiscoveryError, FRESH_SECONDS, loadSpec, trimDocument } from "../src/discovery";
-import { discoveryDocument, FakeGoogle, ManualClock, memoryCache } from "./fakes";
+import { DiscoveryError, FRESH_SECONDS, loadSpec, trimDocument } from "../src/discovery.ts";
+import { discoveryDocument, FakeGoogle, ManualClock, memoryCache } from "./fakes.ts";
 
 function setup() {
   const google = new FakeGoogle();

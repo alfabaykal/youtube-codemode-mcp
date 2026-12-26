@@ -1,4 +1,4 @@
-import { CYRILLIC_FONT_PATH, ICON_PATH, LATIN_FONT_PATH } from "./static";
+import { CYRILLIC_FONT_PATH, ICON_PATH, LATIN_FONT_PATH } from "./static.ts";
 
 /**
  * The frame every page of this server shares: the same header, type, colours

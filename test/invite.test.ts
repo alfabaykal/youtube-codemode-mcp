@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { listConnections } from "../src/google";
-import { handleInvite } from "../src/invite";
-import { handleSetup, type SetupDeps } from "../src/setup";
-import type { OnceStore } from "../src/store";
+import { listConnections } from "../src/google.ts";
+import { handleInvite } from "../src/invite.ts";
+import { handleSetup, type SetupDeps } from "../src/setup.ts";
+import type { OnceStore } from "../src/store.ts";
 import {
   FakeGoogle,
   googleDeps,
@@ -12,7 +12,7 @@ import {
   ownerAccount,
   SECOND_CHANNEL,
   type FakeAccount,
-} from "./fakes";
+} from "./fakes.ts";
 
 const ORIGIN = "https://example.com";
 const DAY = 24 * 60 * 60;

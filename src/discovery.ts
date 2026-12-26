@@ -1,4 +1,4 @@
-import type { CacheStore } from "./store";
+import type { CacheStore } from "./store.ts";
 
 /**
  * Google API Discovery documents for the three YouTube APIs, cut down to the

@@ -1,9 +1,9 @@
-import { ACCESS, GOOGLE_PERMISSIONS_URL, PRIVACY_PATH, page } from "./html";
+import { ACCESS, GOOGLE_PERMISSIONS_URL, PRIVACY_PATH, page } from "./html.ts";
 
 /**
  * The home page and the privacy policy of this server. Google asks for both
  * before an OAuth app can be published, and wants them on the domain the app
- * redirects to, so the Worker serves them itself. They describe whichever
+ * redirects to, so the server serves them itself. They describe whichever
  * deployment serves them and name no person or account.
  */
 
@@ -31,7 +31,7 @@ ${ACCESS}
 function privacy(): Response {
   return page(
     "Privacy policy",
-    `<p>This policy covers this deployment of youtube-codemode-mcp, a server run by the person who deployed it on their own Cloudflare account. It uses YouTube API Services. By connecting a channel you agree to the <a href="${YOUTUBE_TERMS_URL}">YouTube Terms of Service</a>, and Google handles your data under the <a href="${GOOGLE_PRIVACY_URL}">Google Privacy Policy</a>.</p>
+    `<p>This policy covers this deployment of youtube-codemode-mcp, a server run by the person who deployed it. It uses YouTube API Services. By connecting a channel you agree to the <a href="${YOUTUBE_TERMS_URL}">YouTube Terms of Service</a>, and Google handles your data under the <a href="${GOOGLE_PRIVACY_URL}">Google Privacy Policy</a>.</p>
 
 <h2>What the server accesses</h2>
 <p>With the permission of each connected channel's owner, the server reads that channel's data from the YouTube Data, YouTube Analytics and YouTube Reporting APIs: channel and video details, analytics reports, revenue reports, bulk reports and the channel's members. With the same permission it can change the channel in every way those APIs allow: upload, edit and delete videos, thumbnails and captions, edit playlists and channel details, reply to and moderate comments, run live streams, create bulk report jobs.</p>
@@ -40,7 +40,7 @@ function privacy(): Response {
 <p>Only when an AI assistant asks for it, and only an assistant the deployer allowed after signing in with their Google account. Each answer goes to that assistant and is not kept on the server. To upload a file, the server downloads it from the link the assistant gives, passes it on to YouTube and keeps no copy.</p>
 
 <h2>What the server stores</h2>
-<p>Everything below is kept in the deployer's Cloudflare D1 database.</p>
+<p>Everything below is kept in this server's own database, which the deployer controls.</p>
 <ul>
   <li>The deployer's Google account: email address, name and profile picture, their sign-in sessions, and the tokens of their Google sign-in, encrypted. The server uses them only to let the deployer in.</li>
   <li>The Google authorization of each connected channel's owner (a refresh token and a short-lived access token), encrypted.</li>

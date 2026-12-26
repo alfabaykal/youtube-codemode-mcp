@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runInSandbox, SandboxError } from "../src/sandbox";
+import { runInSandbox, SandboxError } from "../src/sandbox.ts";
 
 describe("sandbox", () => {
   it("returns what the function returns, as JSON text", async () => {

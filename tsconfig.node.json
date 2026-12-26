@@ -1,0 +1,25 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "customConditions": [],
+    "types": [
+      "node"
+    ],
+    "paths": {
+      "#host": [
+        "./test/node/host.ts"
+      ]
+    }
+  },
+  "include": [
+    "src",
+    "test",
+    "scripts",
+    "vitest.config.ts"
+  ],
+  "exclude": [
+    "src/index.ts",
+    "src/workers",
+    "test/workers"
+  ]
+}

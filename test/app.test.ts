@@ -1,8 +1,8 @@
+import { query, serve } from "#host";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import worker from "../src/index";
-import { FakeGoogle, ownerAccount, SECOND_CHANNEL, type FakeAccount } from "./fakes";
+import { FakeGoogle, ownerAccount, SECOND_CHANNEL, type FakeAccount } from "./fakes.ts";
+import { TEST_SETTINGS } from "./settings.ts";
 
 // The whole server as an MCP client and the owner's browser see it, with Google
 // faked at the network boundary. Tests in this file share one database.
@@ -19,10 +19,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-// The type of a request the Workers runtime hands to `fetch`, as the vitest integration docs build it.
-const IncomingRequest = Request<unknown, IncomingRequestCfProperties>;
-const serve = (request: Request, environment: typeof env = env) => worker.fetch(new IncomingRequest(request), environment);
 
 let addresses = 0;
 /** An address of its own from a documentation range (RFC 5737), so rate limits count each caller apart. */
@@ -257,11 +253,10 @@ describe("connecting an MCP client", () => {
   it("stores the owner's Google sign-in tokens encrypted", async () => {
     const owner = ownerAccount();
     await signInWithGoogle(new Browser(), new URL(`${ORIGIN}/sign-in`), owner);
-    const account = await env.DB.prepare(
+    const [account] = await query(
       `SELECT accessToken, refreshToken FROM account JOIN "user" ON account.userId = "user".id WHERE "user".email = ?`,
-    )
-      .bind(env.OWNER_EMAIL)
-      .first<{ accessToken: string | null; refreshToken: string | null }>();
+      TEST_SETTINGS.OWNER_EMAIL,
+    );
     expect(account?.accessToken).toBeTruthy();
     expect(account?.accessToken).not.toMatch(/^access-/);
     expect(account?.refreshToken).toBeTruthy();
@@ -279,8 +274,7 @@ describe("connecting an MCP client", () => {
     expect(errorPage.pathname).toBe("/error");
     const page = await browser.open(errorPage);
     expect(await page.text()).toContain("Only the owner of this server can sign in");
-    const users = await env.DB.prepare(`SELECT id FROM "user" WHERE email = ?`).bind(stranger.email).all();
-    expect(users.results).toEqual([]);
+    expect(await query(`SELECT id FROM "user" WHERE email = ?`, stranger.email)).toEqual([]);
   });
 
   it("refuses the owner's address when Google has not verified it", async () => {
@@ -328,9 +322,8 @@ describe("connecting an MCP client", () => {
 
   it("stops serving a token once its user is no longer the owner", async () => {
     const { tokens } = await connectAsOwner("openid offline_access");
-    const rename = (from: string, to: string) =>
-      env.DB.prepare(`UPDATE "user" SET email = ? WHERE email = ?`).bind(to, from).run();
-    await rename(env.OWNER_EMAIL, "former-owner@example.com");
+    const rename = (from: string, to: string) => query(`UPDATE "user" SET email = ? WHERE email = ?`, to, from);
+    await rename(TEST_SETTINGS.OWNER_EMAIL, "former-owner@example.com");
     try {
       const response = await serve(
         new Request(RESOURCE, {
@@ -346,7 +339,7 @@ describe("connecting an MCP client", () => {
       expect(response.status).toBe(401);
       expect(response.headers.get("WWW-Authenticate")).toContain('error="invalid_token"');
     } finally {
-      await rename("former-owner@example.com", env.OWNER_EMAIL);
+      await rename("former-owner@example.com", TEST_SETTINGS.OWNER_EMAIL);
     }
   });
 });
@@ -420,7 +413,7 @@ describe("page files", () => {
     const paths = [...html.matchAll(/(?:url\(|href=")(\/(?:fonts\/|favicon)[^)"]+)/g)].map((match) => match[1]!);
     expect(new Set(paths).size).toBe(3);
     for (const path of new Set(paths)) {
-      const response = await serve(new Request(`${ORIGIN}${path}`), { ...env, OWNER_EMAIL: "", AUTH_SECRET: "" });
+      const response = await serve(new Request(`${ORIGIN}${path}`));
       expect(response.status, path).toBe(200);
       const bytes = new Uint8Array(await response.arrayBuffer());
       if (path.endsWith(".woff2")) {
@@ -435,25 +428,5 @@ describe("page files", () => {
         expect(new TextDecoder().decode(bytes)).toContain("<svg");
       }
     }
-  });
-});
-
-describe("configuration", () => {
-  it("names the secrets that are missing", async () => {
-    const response = await serve(new Request(`${ORIGIN}/setup`), {
-      ...env,
-      OWNER_EMAIL: "",
-      AUTH_SECRET: "too-short",
-    });
-    expect(response.status).toBe(500);
-    const html = await response.text();
-    expect(html).toContain("OWNER_EMAIL");
-    expect(html).toContain("AUTH_SECRET");
-    expect(html).not.toContain("GOOGLE_CLIENT_ID");
-  });
-
-  it("serves the home page without any secret", async () => {
-    const response = await serve(new Request(`${ORIGIN}/`), { ...env, OWNER_EMAIL: "", AUTH_SECRET: "" });
-    expect(response.status).toBe(200);
   });
 });

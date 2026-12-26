@@ -1,6 +1,6 @@
-import type { ApiName } from "./discovery";
-import type { ChannelStore } from "./store";
-import { openFile, sendFile, UPLOAD_TYPE, type UploadDeps, type UploadFile } from "./upload";
+import type { ApiName } from "./discovery.ts";
+import type { ChannelStore } from "./store.ts";
+import { openFile, sendFile, UPLOAD_TYPE, type UploadDeps, type UploadFile } from "./upload.ts";
 
 /**
  * Google on behalf of channel owners: the one-time sign-in per channel, the
@@ -44,7 +44,7 @@ export interface GoogleDeps extends UploadDeps {
   clientSecret: string;
   /** Seals the stored tokens, so a copy of the database alone gives nobody access to a channel. */
   sealingSecret: string;
-  /** Public origin of this Worker, without a trailing slash. */
+  /** Public origin of the server, without a trailing slash. */
   publicUrl: string;
 }
 
@@ -370,7 +370,7 @@ function requestUrl(request: ApiRequest): URL {
 async function readCapped(response: Response): Promise<string> {
   const reader = response.body?.getReader();
   if (!reader) return "";
-  const chunks: Uint8Array[] = [];
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;
   for (;;) {
     const { done, value } = await reader.read();

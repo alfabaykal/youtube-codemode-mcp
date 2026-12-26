@@ -1,0 +1,30 @@
+# The server with HTTPS in front of it: docker compose up -d
+# Settings are in .env, see docker.env.example.
+services:
+  server:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Caddy puts the client's address here and drops what the client sent.
+      CLIENT_IP_HEADER: x-forwarded-for
+    volumes:
+      - data:/data
+
+  # Gets a certificate for the host in PUBLIC_URL and renews it.
+  https:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${PUBLIC_URL:?Set PUBLIC_URL in .env} --to server:8080
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - certificates:/data
+    depends_on:
+      - server
+
+volumes:
+  data:
+  certificates:

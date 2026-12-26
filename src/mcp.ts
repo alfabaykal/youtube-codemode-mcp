@@ -1,8 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { DiscoveryError } from "./discovery";
-import { GoogleError, type ApiRequest, type Connection } from "./google";
-import { runInSandbox, SandboxError } from "./sandbox";
+import { DiscoveryError } from "./discovery.ts";
+import { GoogleError, type ApiRequest, type Connection } from "./google.ts";
+import { runInSandbox, SandboxError } from "./sandbox.ts";
 
 export interface ToolDeps {
   /** The API description as JSON text, see loadSpec. */

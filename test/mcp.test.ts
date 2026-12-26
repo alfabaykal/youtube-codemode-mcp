@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { MAX_RESPONSE_BYTES } from "../src/google";
-import { MAX_REQUESTS_PER_CALL, MAX_RESULT_CHARS } from "../src/mcp";
-import { setup } from "./client";
+import { MAX_RESPONSE_BYTES } from "../src/google.ts";
+import { MAX_REQUESTS_PER_CALL, MAX_RESULT_CHARS } from "../src/mcp.ts";
+import { setup } from "./client.ts";
 
 describe("search", () => {
   it("is listed beside execute; only search is read-only", async () => {

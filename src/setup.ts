@@ -1,8 +1,8 @@
-import { answerFromGoogle, CALLBACK_PATH, sendToGoogle, type ConnectDeps, type GoogleAnswer } from "./connect";
-import { connectChannel, disconnectChannel, GoogleError, listConnections, type Connection } from "./google";
-import { escape, formOf, fromThisSite, notAForm, notice, page, refused } from "./html";
-import { createInvite, finishInvite, isInviteAnswer } from "./invite";
-import { signInForm } from "./signin";
+import { answerFromGoogle, CALLBACK_PATH, sendToGoogle, type ConnectDeps, type GoogleAnswer } from "./connect.ts";
+import { connectChannel, disconnectChannel, GoogleError, listConnections, type Connection } from "./google.ts";
+import { escape, formOf, fromThisSite, notAForm, notice, page, refused } from "./html.ts";
+import { createInvite, finishInvite, isInviteAnswer } from "./invite.ts";
+import { signInForm } from "./signin.ts";
 
 /**
  * The page where the server's owner connects YouTube channels: a channel's

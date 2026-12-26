@@ -1,9 +1,9 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createMcpHandler } from "@modelcontextprotocol/server";
-import { loadSpec } from "../src/discovery";
-import { apiRequest, connectChannel, listConnections } from "../src/google";
-import { buildServer, type ToolDeps } from "../src/mcp";
-import { FakeGoogle, googleDeps, ManualClock, memoryCache, memoryChannels, ownerAccount, SECOND_CHANNEL } from "./fakes";
+import { loadSpec } from "../src/discovery.ts";
+import { apiRequest, connectChannel, listConnections } from "../src/google.ts";
+import { buildServer, type ToolDeps } from "../src/mcp.ts";
+import { FakeGoogle, googleDeps, ManualClock, memoryCache, memoryChannels, ownerAccount, SECOND_CHANNEL } from "./fakes.ts";
 
 /** The MCP server in memory with a client connected to it, and a fake Google behind it. */
 export async function setup() {

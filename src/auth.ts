@@ -3,7 +3,7 @@ import { mcp } from "@better-auth/mcp";
 import type { ClientMetadataResourceFetch } from "@better-auth/oauth-provider";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { jwt } from "better-auth/plugins";
-import { storage } from "./store";
+import { storage } from "./store.ts";
 
 /**
  * Sign-in and authorization. The owner signs in with Google, on the setup page

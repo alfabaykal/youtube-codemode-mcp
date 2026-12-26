@@ -1,4 +1,5 @@
-import { isPublicHttps } from "./outbound";
+import { sizedBody } from "#platform";
+import { isPublicHttps } from "./outbound.ts";
 
 /**
  * Files on their way to YouTube, by Google's resumable upload protocol
@@ -26,14 +27,23 @@ export interface UploadDeps {
   wait: (milliseconds: number) => Promise<void>;
 }
 
+/** The part of a request's options that makes its body. */
+export type RequestBody = Pick<RequestInit, "body"> & { headers?: Record<string, string> };
+
 export interface OpenFile {
   /** In bytes. */
   size: number;
   /** The file's bytes from `offset` to its end. */
-  from: (offset: number) => Promise<BodyInit>;
+  from: (offset: number) => Promise<RequestBody>;
   /** Drops the connection to the file's server when nothing was read from it. */
   close: () => Promise<void>;
 }
+
+/** Why a fetch failed. Node says only "fetch failed" and keeps the reason in the cause. */
+const reason = (error: unknown): string => {
+  const { cause = error } = error instanceof Error ? error : {};
+  return cause instanceof Error ? cause.message : String(cause);
+};
 
 const fileSize = (response: Response): number => {
   // An encoded body has another length than the file.
@@ -48,7 +58,7 @@ export async function openFile(deps: UploadDeps, file: unknown): Promise<OpenFil
   if (typeof text === "string" && link === undefined) {
     const bytes = new TextEncoder().encode(text);
     if (bytes.byteLength === 0) throw new FileError("The file is empty.");
-    return { size: bytes.byteLength, from: async (offset) => bytes.subarray(offset), close: async () => {} };
+    return { size: bytes.byteLength, from: async (offset) => ({ body: bytes.subarray(offset) }), close: async () => {} };
   }
   if (typeof link !== "string" || text !== undefined) {
     throw new FileError('file must be { url: "https://..." }, a direct link to the file, or { text: "..." }, the file itself.');
@@ -60,7 +70,7 @@ export async function openFile(deps: UploadDeps, file: unknown): Promise<OpenFil
   const download = (headers: Record<string, string> = {}) =>
     deps.fetch(link, { headers: { "accept-encoding": "identity", ...headers }, redirect: "follow" });
   let opened: Response | null = await download().catch((error: unknown) => {
-    throw new FileError(`Can't upload ${link}: its server can't be reached (${error instanceof Error ? error.message : String(error)}).`);
+    throw new FileError(`Can't upload ${link}: its server can't be reached (${reason(error)}).`);
   });
   const size = fileSize(opened);
   const problem = !opened.ok
@@ -96,8 +106,7 @@ export async function openFile(deps: UploadDeps, file: unknown): Promise<OpenFil
           );
         }
       }
-      // Sends the size as Content-Length, and fails when the file turns out shorter or longer.
-      return part.body!.pipeThrough(new FixedLengthStream(size - offset));
+      return sizedBody(part.body!, size - offset);
     },
     close: async () => {
       await opened?.body?.cancel();
@@ -119,19 +128,20 @@ export async function sendFile(
 ): Promise<Response> {
   let failure = "";
   /** Null when the connection broke. */
-  const put = async (headers: Record<string, string>, body?: () => Promise<BodyInit>): Promise<Response | null> => {
+  const put = async (headers: Record<string, string>, bytes?: () => Promise<RequestBody>): Promise<Response | null> => {
     const token = await authorization();
     try {
+      const { headers: bodyHeaders, ...body } = (await bytes?.()) ?? {};
       return await deps.fetch(session, {
+        ...body,
         method: "PUT",
-        headers: { authorization: token, ...headers },
-        body: await body?.(),
+        headers: { authorization: token, ...headers, ...bodyHeaders },
         // 308 is Google's "Resume Incomplete" here, not a redirect.
         redirect: "manual",
       });
     } catch (error) {
       if (error instanceof FileError) throw error;
-      failure = error instanceof Error ? error.message : String(error);
+      failure = reason(error);
       return null;
     }
   };

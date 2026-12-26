@@ -1,12 +1,10 @@
-import baseVariant from "@jitl/quickjs-wasmfile-release-sync";
+import { quickJsVariant } from "#platform";
 import {
   newQuickJSWASMModuleFromVariant,
-  newVariant,
   type QuickJSContext,
   type QuickJSHandle,
   type QuickJSWASMModule,
 } from "quickjs-emscripten-core";
-import wasmModule from "../node_modules/@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm";
 
 /**
  * Runs code written by the model. This module is the only place that knows
@@ -36,7 +34,6 @@ const STACK_LIMIT_BYTES = 512 * 1024;
  */
 const MAX_INTERRUPT_CHECKS = 5_000;
 
-const variant = newVariant(baseVariant, { wasmModule });
 let quickJs: Promise<QuickJSWASMModule> | undefined;
 
 function describe(error: unknown): string {
@@ -75,7 +72,7 @@ export async function runInSandbox(
   code: string,
   options: SandboxOptions = {},
 ): Promise<string | undefined> {
-  const module = await (quickJs ??= newQuickJSWASMModuleFromVariant(variant));
+  const module = await (quickJs ??= newQuickJSWASMModuleFromVariant(quickJsVariant));
   const runtime = module.newRuntime();
   runtime.setMemoryLimit(MEMORY_LIMIT_BYTES);
   runtime.setMaxStackSize(STACK_LIMIT_BYTES);

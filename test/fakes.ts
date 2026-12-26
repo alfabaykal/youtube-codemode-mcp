@@ -1,6 +1,7 @@
-import { APIS } from "../src/discovery";
-import { GOOGLE_SCOPES, type GoogleDeps } from "../src/google";
-import type { CacheStore, ChannelRecord, ChannelStore, OnceRecord, OnceStore } from "../src/store";
+import { APIS } from "../src/discovery.ts";
+import { GOOGLE_SCOPES, type GoogleDeps } from "../src/google.ts";
+import type { CacheStore, ChannelRecord, ChannelStore, OnceRecord, OnceStore } from "../src/store.ts";
+import { TEST_SETTINGS } from "./settings.ts";
 
 /** Connected channels kept in memory, so each test starts with none. */
 export function memoryChannels(): ChannelStore {
@@ -55,7 +56,10 @@ export function googleDeps(channels: ChannelStore, google: FakeGoogle, clock: Ma
 }
 
 export class ManualClock {
-  constructor(private seconds: number) {}
+  private seconds: number;
+  constructor(seconds: number) {
+    this.seconds = seconds;
+  }
   now = () => this.seconds;
   advance(seconds: number) {
     this.seconds += seconds;
@@ -128,16 +132,13 @@ export interface FakeAccount {
   channels: { id: string; title: string; customUrl?: string }[];
 }
 
-/** OWNER_EMAIL in vitest.config.ts. */
-export const OWNER_EMAIL = "owner@example.com";
-
 export const OWNER_CHANNEL = { id: "UC-owner", title: "Example Channel", customUrl: "@examplechannel" };
 export const SECOND_CHANNEL = { id: "UC-second", title: "Second Channel", customUrl: "@secondchannel" };
 
 export function ownerAccount(overrides: Partial<FakeAccount> = {}): FakeAccount {
   return {
     refreshToken: `refresh-${crypto.randomUUID()}`,
-    email: OWNER_EMAIL,
+    email: TEST_SETTINGS.OWNER_EMAIL,
     emailVerified: true,
     scope: GOOGLE_SCOPES.join(" "),
     channels: [OWNER_CHANNEL],

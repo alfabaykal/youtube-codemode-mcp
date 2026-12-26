@@ -1,11 +1,11 @@
-import { SELF } from "cloudflare:test";
+import { serve } from "#host";
 import { describe, expect, it } from "vitest";
 
 const ORIGIN = "https://example.com";
 
 describe("public pages", () => {
   it("serves a home page that links to the privacy policy", async () => {
-    const response = await SELF.fetch(`${ORIGIN}/`);
+    const response = await serve(new Request(`${ORIGIN}/`));
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toContain("text/html");
     const html = await response.text();
@@ -14,7 +14,7 @@ describe("public pages", () => {
   });
 
   it("serves a privacy policy with the links YouTube API Services require", async () => {
-    const response = await SELF.fetch(`${ORIGIN}/privacy`);
+    const response = await serve(new Request(`${ORIGIN}/privacy`));
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain("https://www.youtube.com/t/terms");
@@ -23,7 +23,7 @@ describe("public pages", () => {
   });
 
   it("answers only GET and HEAD", async () => {
-    const response = await SELF.fetch(`${ORIGIN}/privacy`, { method: "POST" });
+    const response = await serve(new Request(`${ORIGIN}/privacy`, { method: "POST" }));
     expect(response.status).toBe(404);
   });
 });

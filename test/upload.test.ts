@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { setup } from "./client";
+import { setup } from "./client.ts";
 
 const LINK = "https://files.example/video.mp4";
 const BYTES = Uint8Array.from({ length: 1000 }, (_, index) => index % 251);
